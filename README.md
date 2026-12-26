@@ -64,7 +64,7 @@ The first time a shader is needed it has to be built, and the picture stutters. 
 
 ## What was tried
 
-On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output; talking, buying, stealing, training, favorites, cooking, alchemy, enchanting and disenchanting, and working at the forge, grindstone, workbench, tanning rack and smelter. Opened and looked at, but not used in play: selling up to the last question, gifts, books, locks, renting a bed, levelling up. Not tried: long sessions, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
+On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output; talking, buying, stealing, training, favorites, cooking, alchemy, enchanting and disenchanting, and working at the forge, grindstone, workbench, tanning rack and smelter. Opened and looked at, but not used in play: selling up to the last question, gifts, books, locks, renting a bed, levelling up. 48 saved games from all over the map, loaded one after the other in 20 minutes: no crash, 39.0 fps on average. Not tried: playing for hours, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
 
 ## Build
 
