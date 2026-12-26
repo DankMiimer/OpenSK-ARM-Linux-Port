@@ -54,7 +54,7 @@ done
 
 [ -f log.txt ] && mv -f log.txt log.old.txt
 exec > log.txt 2>&1
-echo "system: ${CFW_NAME:-$( (. /etc/os-release && echo "$NAME") 2>/dev/null)}, device: ${DEVICE_NAME:-$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')}, screen: ${DISPLAY_WIDTH:-?}x${DISPLAY_HEIGHT:-?}, PortMaster: ${controlfolder:-not used}"
+echo "system: ${CFW_NAME:-$( (. /etc/os-release && echo "$NAME") 2>/dev/null)}, device: ${DEVICE_NAME:-$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')}, screen: ${DISPLAY_WIDTH:-?}x${DISPLAY_HEIGHT:-?}, PortMaster: ${controlfolder:-not used}, memory free: $(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo) MB"
 
 data=${KES_DATA:-$GAMEDIR/data}
 mkdir -p "$data" cache

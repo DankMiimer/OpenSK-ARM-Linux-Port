@@ -25,6 +25,8 @@ float kes_ui_over(void); /* the screen's height over that of what the map sees *
 void kes_ui_item(float pos[3], float *size, int magic); /* where its item is shown */
 #define KES_TALK_X (kes_ui_wide() < 900.f ? 117.f : 0.f) /* how far a conversation goes to the left and up, to show its choices */
 #define KES_TALK_Y (kes_ui_wide() < 900.f ? 60.f : 0.f)
+int kes_over_menu(void); /* whether a menu is open under the messages */
+void kes_notice(float right); /* one of them reaches so far over it */
 float kes_ui_book(void); /* how much larger the open book is */
 void kes_prompt(const float *first, size_t stride, unsigned n); /* what stands under the crosshair (x, y, w, h each): stays together there */
 void kes_place(float *xy, size_t stride, int fixed); /* moves a quad's four corners; fixed: a map with things drawn over it */

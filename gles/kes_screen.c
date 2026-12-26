@@ -259,6 +259,8 @@ static void map(SwfPlayer *p, const double seen[4]) {
     for (size_t i = 0; i < sizeof k_at / sizeof *k_at; i++) put(p, swf_path(p, k_at[i].path), k_at[i].x, k_at[i].y, 0);
 }
 static int s_craft; /* the item menu that was drawn last is a workbench's */
+static int s_notice; /* a long message lies over it */
+void kes_notice(float right) { if (right > 375.f) s_notice = 3; }
 void kes_ui_step(SwfPlayer *p, const char *file) {
     if (!strcmp(file, "bookmenu") && kes_ui_size() > 1.f) /* its buttons as large as everywhere */
         put(p, swf_path(p, "BottomBar.ButtonRect"), 43 - 28 * kes_ui_size(), -32, 100 * kes_ui_size());
@@ -295,6 +297,7 @@ void kes_ui_step(SwfPlayer *p, const char *file) {
         swf_set(p, text, "_width", swf_num(500)), swf_set(p, text, "_x", swf_num(-500));
         swf_set(p, about, "_xscale", swf_num(78)), swf_set(p, about, "_yscale", swf_num(78));
         swf_set(p, about, "_x", swf_num(right - 8)), swf_set(p, about, "_y", swf_num(seen[1] + 10));
+        swf_set(p, about, "_visible", swf_bool(!s_notice)), s_notice -= s_notice > 0;
     }
     for (int i = 0; i < 6; i++) {
         char name[16];
@@ -310,6 +313,7 @@ void kes_ui_item(float pos[3], float *size, int magic) { /* above its card, and 
     const float high = wide / kes_aspect(), room = high / (500.f * ITEM_TAN * 0.588f); /* 1 on a 3 : 2 screen, less on a wide one */
     pos[0] = magic ? 0.4f * wide : -0.4f * wide, pos[2] = (s_craft ? 0.6f : 0.62f) * high, *size *= (magic ? 0.62f : s_craft ? 0.42f : 0.45f) * (room < 1.f ? room : 1.f);
 }
+int kes_over_menu(void) { return osk_ui_active(); }
 float kes_ui_book(void) { /* until it fills the width, where there is the height for it */
     const float room = kes_ui_height() / 544.f, size = kes_ui_size() < room ? kes_ui_size() : room;
     return size < 1.2f ? size : 1.2f;

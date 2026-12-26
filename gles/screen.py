@@ -34,6 +34,7 @@ FILES = {
         ('    mount_opt(data_root, "chargen_tex.osk");\n', '    mount_opt(data_root, "chargen_tex.osk");\n    mount_opt(data_root, "worn.osk");\n    mount_opt(data_root, "worn_tex.osk");\n', 1),
     ],
     "gfx/vita/gfx_gxm.c": [
+        ("g_gfx.cfg.frame_ring_bytes = 256u << 10;", "g_gfx.cfg.frame_ring_bytes = 640u << 10;", 1), # with room for them
         ("static const u16 k_res[GFX_RES_COUNT][2]", "static u16 k_res[GFX_RES_COUNT][2]", 1),
         ("static u32 res_index(u32 w, u32 h) {\n", "static u32 res_index(u32 w, u32 h) {\n    if (kes_size_is(w, h)) { k_res[3][0] = (u16)w, k_res[3][1] = (u16)h; return 3; }\n", 1),
         # not the shape: pictures stay on the GPU, the light of one is read from a buffer (kes_light)
@@ -90,6 +91,11 @@ FILES = {
         ("    Val ra[4] = {V_num(0), V_num(0), V_num(w), V_num(h)}, sa[4]",
          "    double seen[4];\n    kes_ui_rect(w, h, seen);\n    Val ra[4] = {V_num(seen[0]), V_num(seen[1]), V_num(seen[2]), V_num(seen[3])}, sa[4]", 1),
     ],
+    "swf/swf_clip.c": [ # the inventory has the triggers' picture twice, and the later one lacks their frames
+        ("    for (u32 i = p->h[7]; i-- > 0;) /* the main movie's own exports come last */\n",
+         "    for (u32 i = 0; i < p->h[7] && !strcmp(name, \"360_LTRT\"); i++)\n        if (!strcmp((const char *)PAK(p, e[i * 2]), name)) return e[i * 2 + 1];\n"
+         "    for (u32 i = p->h[7]; i-- > 0;) /* the main movie's own exports come last */\n", 1),
+    ],
     "ui/ui_swf.c": [
         ("    W.p = swf_open(M.pak, M.size, request, NULL);\n    if (!W.p) return -1;\n    W.menu->open();\n",
          "    kes_ui_movie(k_menus[M.cur].file);\n    W.p = swf_open(M.pak, M.size, request, NULL);\n"
@@ -112,7 +118,12 @@ FILES = {
         ("    const f32 w = scale <= 1.f ? b->w : fminf(b->w * scale, fmaxf(b->w, SUB_MAX_WIDTH));\n", "    const f32 w = fminf(b->w * fmaxf(scale, 1.f), SUB_MAX_WIDTH);\n", 1),
         ("    swfm_setn(f, \"_x\", b->x + (b->w - w) * 0.5f);\n    swfm_setn(f, \"_y\", fminf(", "    swfm_setn(f, \"_x\", b->x + (b->w - w) * 0.5f + KES_TALK_X);\n    swfm_setn(f, \"_y\", fminf(", 1),
     ],
-    "ui/ui_swf_menus.c": [('"[Select] "', 'kes_xbox() ? "[Back] " : "[Select] "', 1)],
+    "ui/ui_swf_menus.c": [
+        ('"[Select] "', 'kes_xbox() ? "[Back] " : "[Select] "', 1),
+        ("    char fx[400];\n", "    char fx[2000];\n", 1), # what an item does: four effects did not fit, the last figure was missing
+    ],
+    "ui/ui_swf_magic.c": [("            char fx[512], desc[512];\n", "            char fx[2000], desc[512];\n", 1), ("    char fx[700];\n", "    char fx[2000];\n", 1)],
+    "ui/ui_craft_magic.c": [("    char fx[400] = \"\", name", "    char fx[2000] = \"\", name", 1), ("    char found[900], fx", "    char found[2000], fx", 1)],
     "ui/racemenu.c": [
         ("static void icon_before(", "#define kes_find(name) osk_hud_view_sprite(&m->v, name)\nstatic void icon_before(", 1),
         ('"btn_PS3_LB"', 'KES_PICS(kes_find, "LT", "LB")', 1), ('"btn_PS3_RB"', 'KES_PICS(kes_find, "RT", "RB")', 1),
@@ -129,7 +140,9 @@ FILES = {
          "static void kes_higher(OskHudList *o, u32 i0, f32 bottom, f32 k) {\n    k = clampf(k, 1.f, 1.4f);\n"
          "    for (u32 i = i0; i < o->quad_count; i++) o->quads[i].y = bottom + (o->quads[i].y - bottom) * k, o->quads[i].h *= k;\n}\n"
          "/* top-left messages, grown from the corner they are locked to */\n", 1),
-        ("if (a) grow(o, i0, a->x, a->y, s_hud_scale);", "if (a) grow(o, i0, a->x, kes_under(a->y, s_hud_scale), s_hud_scale);", 1),
+        ("    if (a) grow(o, i0, a->x, a->y, s_hud_scale);\n", # over a menu: smaller, above its list
+         "    const f32 k = kes_over_menu() ? fmaxf(1.f, 0.7f * s_hud_scale) : s_hud_scale;\n    if (a) grow(o, i0, a->x, kes_over_menu() ? a->y : kes_under(a->y, k), k);\n"
+         "    for (u32 i = i0; i < o->quad_count && kes_over_menu(); i++) o->quads[i].y -= 0.5f * (kes_ui_height() - 544.f), kes_notice(o->quads[i].x + o->quads[i].w);\n", 1),
         ("grow(o, g0, la->x + la->aux[0], la->y, hs);", "grow(o, g0, la->x + la->aux[0], kes_under(la->y, hs), hs);", 1),
         ("me->x, me->y + me->h, ms);\n", "me->x, me->y + me->h, ms), kes_higher(o, g0, me->y + me->h, hs / ms);\n", 1),
         ("he->x + he->w * 0.5f, he->y + he->h, ms);\n", "he->x + he->w * 0.5f, he->y + he->h, ms), kes_higher(o, g0, he->y + he->h, hs / ms);\n", 1),
@@ -230,6 +243,7 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("fmaxf(y[2], y[3]) < 0 || fminf(y[0], y[1]) > 544)", "fmaxf(y[2], y[3]) < 272.f - 0.5f * kes_ui_height() || fminf(y[0], y[1]) > 272.f + 0.5f * kes_ui_height())", 1),
     ],
     "gfx/vita/gfx_text.c": [
+        ("#define MAX_TEXT_QUADS 1536\n", "#define MAX_TEXT_QUADS 4096\n", 1), # a letter is three with its shadow: a message over a full menu broke off
         ("    s_quad_img[s_quads] = s_cur_img;\n", "    kes_place(&v[0].x, sizeof *v, s_cur_img && s_cur_img == gfx_localmap_image());\n    s_quad_img[s_quads] = s_cur_img;\n", 1),
         ("        v[at[i]].add = add & 0xFFFFFFu;\n    }\n", "        v[at[i]].add = add & 0xFFFFFFu;\n    }\n    kes_place(&v[0].x, sizeof *v, image && image == gfx_localmap_image());\n", 1),
         ("{2.0f / GFX_W, -2.0f / GFX_H, -1.0f, 1.0f}", "{2.0f / GFX_W, -2.0f / kes_ui_height(), -1.0f, 1.0f}", 1),

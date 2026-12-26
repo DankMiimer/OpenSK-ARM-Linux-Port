@@ -40,7 +40,7 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 - `gles/kes_*.c`: screen, buttons, sound and the few system calls the program uses, through SDL2. EGL and OpenGL ES are looked up when the program starts, and only old names of glibc are used, so that one file fits every system.
 - `gles/include/psp2/`: declarations of just those calls, written for this project. No Vita SDK is needed.
 - `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, the clothes and armor that the converter leaves out, and what can be seen from where in the walled cities.
-- `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample.
+- `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four.
 
 ## Speed
 
@@ -64,7 +64,7 @@ The first time a shader is needed it has to be built, and the picture stutters. 
 
 ## What was tried
 
-On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output. Opened and looked at, but not used in play: trading, containers, gifts, the workbenches, books, training, locks, levelling up. Not tried: long sessions, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
+On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output; talking, buying, stealing, training, favorites, cooking, alchemy, enchanting and disenchanting, and working at the forge, grindstone, workbench, tanning rack and smelter. Opened and looked at, but not used in play: selling up to the last question, gifts, books, locks, renting a bed, levelling up. Not tried: long sessions, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
 
 ## Build
 
@@ -80,7 +80,7 @@ Convert the data with upstream's converter ([its instructions](https://github.co
 ```bash
 bash tools/build_etc2.sh engine ETCPAK etc2        # ETCPAK: a checkout of github.com/wolfpld/etcpak
 bash tools/extras.sh engine HOST SKYRIM DATA
-etc2/osk-etc2 DATA
+etc2/osk-etc2 DATA                                 # three minutes on a PC with 16 threads
 ```
 
 ## Install

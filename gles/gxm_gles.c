@@ -72,7 +72,7 @@ static void wait_done(int ms) { /* with s_lock held */
 
 /* ---- memory blocks ------------------------------------------------------------------------------------------------------- */
 #define BLOCKS 15u
-typedef struct Block { u8 *base; u32 size; GLuint buf; u8 *dirty, used; } Block; /* the last two: watched memory */
+typedef struct Block { u8 *base; u32 size; GLuint buf; u8 *dirty, used, plain; } Block; /* dirty, used: watched memory; plain: no draw reads it */
 static Block s_block[BLOCKS + 1u]; /* from 1 */
 
 static u32 addr_of(const void *p) {
@@ -549,6 +549,8 @@ static Image *image_make(u32 addr, u32 w, u32 row, u32 h, int f16, int swizzled)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ZERO);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ZERO);
         const u32 v = *(const u32 *)ptr_of(addr); /* the value the renderer has put there, the same all over */
+        const size_t page = (size_t)sysconf(_SC_PAGESIZE), from = ((size_t)ptr_of(addr) + page) & ~(page - 1u), to = ((size_t)ptr_of(addr) + m->bytes) & ~(page - 1u);
+        if (s_block[addr >> 28].plain && to > from) madvise((void *)from, to - from, MADV_DONTNEED); /* the picture is GL's from now on; the value stays */
         const GLfloat all[4] = {half_float(v & 0xFFFFu), half_float(v >> 16), 0.f, 0.f};
         const GLuint was = G.fbo;
         image_fbo(m, 0);
@@ -2249,12 +2251,18 @@ int sceGxmTerminate(void) {
 }
 
 /* ---- memory ---- */
-typedef struct BlockAsk { u32 size, block; int ok; } BlockAsk;
+typedef struct BlockAsk { u32 size, block; int plain, ok; } BlockAsk;
 static void block_make(void *arg) {
     BlockAsk *a = (BlockAsk *)arg;
     const BufferStorage storage = buffer_storage();
     const GLbitfield f = GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT | GL_MAP_COHERENT_BIT_EXT;
     Block *b = &s_block[a->block];
+    if (a->plain) {
+        void *m = mmap(NULL, a->size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (m == MAP_FAILED) { ERR("no memory block of %u KB\n", a->size >> 10); return; }
+        b->plain = 1, b->size = a->size, b->base = (u8 *)m, a->ok = 1;
+        return;
+    }
     if (s_watching) {
         void *m = mmap(NULL, a->size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         b->dirty = m == MAP_FAILED ? NULL : (u8 *)calloc(a->size / PIECE + 1u, 1);
@@ -2284,14 +2292,15 @@ static void block_free(void *arg) {
     const Block old = *b;
     if (s_watching) watch_lock();
     memset(b, 0, sizeof *b);
-    if (s_watching) watch_unlock(), munmap(old.base, old.size), free(old.dirty);
+    if (s_watching) watch_unlock();
+    if (s_watching || old.plain) munmap(old.base, old.size), free(old.dirty);
     memset(G.ub, 0, sizeof G.ub);
     for (SceGxmVertexProgram *p = s_patcher.vp; p; p = p->next) memset(p->bound, 0, sizeof p->bound), p->elements = 0;
 }
 SceUID sceKernelAllocMemBlock(const char *name, SceKernelMemBlockType type, SceSize size, void *opt) {
     (void)type, (void)opt;
     if (!size || size >= 1u << 28 || !s_running) return SCE_GXM_ERROR_INVALID_VALUE;
-    BlockAsk a = {(size + PIECE - 1u) & ~(PIECE - 1u), 1, 0};
+    BlockAsk a = {(size + PIECE - 1u) & ~(PIECE - 1u), 1, !strcmp(name, "osk_shadow"), 0}; /* that one holds pictures drawn into, nothing else */
     while (a.block <= BLOCKS && s_block[a.block].base) a.block++;
     if (a.block > BLOCKS) return SCE_GXM_ERROR_OUT_OF_MEMORY;
     call(block_make, &a);

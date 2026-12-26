@@ -7,7 +7,9 @@
 //
 // Cube maps stay as they are. A pak that has been rewritten is marked in its header (reserved[4]), so the tool can be run again.
 // When all are done, etc2.txt in the folder tells the renderer. Encoder: etcpak (BSD-3-Clause), plus the blocks it has none for:
-// one-bit alpha leaves no room for ETC's "individual" blocks, and blocks with holes have a coding of their own.
+// one-bit alpha leaves no room for ETC's "individual" blocks, and blocks with holes have a coding of their own. That second encoder
+// also tries every other block and is kept where it comes closer: etcpak turns a grey of (62, 64, 62) into (59, 68, 59), and the
+// game multiplies some of its greys by four, so that everybody's face was green.
 #include <fcntl.h>
 #include <osk/pak.h>
 #include <osk/textail.h>
@@ -41,7 +43,7 @@ u64 g_texels[6];
 
 struct Px { u8 r, g, b, a; };
 
-int dist2(const int *a, const Px &p) { const int r = a[0] - p.r, g = a[1] - p.g, b = a[2] - p.b; return 3 * r * r + 6 * g * g + b * b; }
+int dist2(const int *a, const Px &p) { const int r = a[0] - p.r, g = a[1] - p.g, b = a[2] - p.b; return 2 * r * r + 3 * g * g + 2 * b * b; }
 int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 const int k_mod[8][2] = {{2, 8}, {5, 17}, {9, 29}, {13, 42}, {18, 60}, {24, 80}, {33, 106}, {47, 183}};
@@ -75,7 +77,7 @@ u64 planes(const u8 *sel) { // texel y * 4 + x -> bit x * 4 + y of both planes
 }
 
 // A block of the format with one-bit alpha, any texels. px in rows.
-u64 encode_a1(const Px *px) {
+u64 encode_a1(const Px *px, int &error) {
     bool holes = false, any = false;
     for (int i = 0; i < 16; i++) px[i].a ? any = true : holes = true;
     const u64 opaque = holes ? 0 : 1ull << 33;
@@ -85,48 +87,61 @@ u64 encode_a1(const Px *px) {
     static const u8 all[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     if (!any) {
         std::memset(sel, 2, 16);
+        error = 0;
         return planes(sel);
     }
-    // two halves, their mean colours close together
+    // two halves; for each, every table with the mean colour taken for each of its four steps
     for (int flip = 0; flip < 2; flip++) {
+        struct Try { int c[3], t, e; u8 s[8]; } best_of[2] = {}, list[2][32];
         u8 half[2][8];
-        int nh[2] = {0, 0}, c5[2][3];
+        int nh[2] = {0, 0}, seen[2];
         for (int i = 0; i < 16; i++) { const int h = flip ? i >= 8 : (i & 3) >= 2; half[h][nh[h]++] = (u8)i; }
         for (int h = 0; h < 2; h++) {
             int s[3] = {0, 0, 0}, n = 0;
             for (int i = 0; i < 8; i++) { const Px &p = px[half[h][i]]; if (p.a) s[0] += p.r, s[1] += p.g, s[2] += p.b, n++; }
-            for (int k = 0; k < 3; k++) c5[h][k] = n ? (s[k] * 31 + n * 255 / 2) / (n * 255) : -1;
-        }
-        for (int k = 0; k < 3; k++) {
-            if (c5[0][k] < 0) c5[0][k] = c5[1][k];
-            if (c5[1][k] < 0) c5[1][k] = c5[0][k];
-        }
-        for (int k = 0; k < 3; k++) { // -4..3 apart
-            while (c5[1][k] - c5[0][k] > 3) { c5[1][k]--; if (c5[1][k] - c5[0][k] > 3) c5[0][k]++; }
-            while (c5[1][k] - c5[0][k] < -4) { c5[1][k]++; if (c5[1][k] - c5[0][k] < -4) c5[0][k]--; }
-        }
-        int e = 0;
-        u64 v = opaque | (u64)flip << 32;
-        for (int h = 0; h < 2; h++) {
-            int eb = 1 << 30, tb = 0;
-            u8 sb[16];
+            seen[h] = n, best_of[h].e = 1 << 30;
             for (int t = 0; t < 8; t++) {
                 const int m[4] = {holes ? 0 : k_mod[t][0], k_mod[t][1], -k_mod[t][0], -k_mod[t][1]};
-                int paint[4][3];
-                for (int i = 0; i < 4; i++)
-                    for (int k = 0; k < 3; k++) paint[i][k] = clamp255((c5[h][k] << 3 | c5[h][k] >> 2) + m[i]);
-                u8 s[16];
-                const int d = choose(paint, px, half[h], 8, holes, s);
-                if (d < eb) { eb = d, tb = t; for (int i = 0; i < 8; i++) sb[half[h][i]] = s[half[h][i]]; }
+                for (int q = 0; q < 4; q++) {
+                    Try &y = list[h][t * 4 + q];
+                    int paint[4][3];
+                    y.t = t;
+                    for (int k = 0; k < 3; k++) {
+                        const int want = n ? s[k] - m[q] * n : 0;
+                        y.c[k] = n ? clamp255((want * 2 + n) / (2 * n)) * 31 + 127 : 0, y.c[k] /= 255;
+                        for (int i = 0; i < 4; i++) paint[i][k] = clamp255((y.c[k] << 3 | y.c[k] >> 2) + m[i]);
+                    }
+                    u8 of[16];
+                    y.e = choose(paint, px, half[h], 8, holes, of);
+                    for (int i = 0; i < 8; i++) y.s[i] = of[half[h][i]];
+                    if (y.e < best_of[h].e) best_of[h] = y;
+                }
             }
-            e += eb;
-            v |= (u64)tb << (h ? 34 : 37);
-            for (int i = 0; i < 8; i++) sel[half[h][i]] = sb[half[h][i]];
         }
-        for (int k = 0; k < 3; k++) v |= (u64)c5[0][k] << (59 - 8 * k) | (u64)((c5[1][k] - c5[0][k]) & 7) << (56 - 8 * k);
-        if (e < best) best = e, out = v | planes(sel);
+        auto fits = [](const Try &x, const Try &y) { // -4..3 apart
+            for (int k = 0; k < 3; k++) if (y.c[k] - x.c[k] > 3 || y.c[k] - x.c[k] < -4) return false;
+            return true;
+        };
+        for (int h = 0; h < 2; h++) // all holes: any colour does
+            if (!seen[h]) std::memcpy(best_of[h].c, best_of[!h].c, sizeof best_of[h].c);
+        if (best_of[0].e + best_of[1].e >= best) continue;
+        if (!fits(best_of[0], best_of[1])) {
+            int e = 1 << 30;
+            Try two[2] = {};
+            for (const Try &x : list[0]) {
+                if (x.e >= e) continue;
+                for (const Try &y : list[1])
+                    if (x.e + y.e < e && fits(x, y)) e = x.e + y.e, two[0] = x, two[1] = y;
+            }
+            if (e >= best) continue;
+            best_of[0] = two[0], best_of[1] = two[1];
+        }
+        const Try &x = best_of[0], &y = best_of[1];
+        for (int i = 0; i < 8; i++) sel[half[0][i]] = x.s[i], sel[half[1][i]] = y.s[i];
+        best = x.e + y.e, out = opaque | (u64)flip << 32 | (u64)x.t << 37 | (u64)y.t << 34 | planes(sel);
+        for (int k = 0; k < 3; k++) out |= (u64)x.c[k] << (59 - 8 * k) | (u64)((y.c[k] - x.c[k]) & 7) << (56 - 8 * k);
     }
-    if (best == 0) return out;
+    if (best == 0) { error = 0; return out; }
     // two colours with a distance around one (T) or both (H) of them
     int lo = -1, hi = -1, far = -1;
     for (int i = 0; i < 16; i++) // the two texels that are furthest apart
@@ -135,7 +150,7 @@ u64 encode_a1(const Px *px) {
             const int c[3] = {px[i].r, px[i].g, px[i].b}, d = dist2(c, px[j]);
             if (d > far) far = d, lo = i, hi = j;
         }
-    if (lo < 0) return out;
+    if (lo < 0) { error = best; return out; }
     float m[2][3] = {{(float)px[lo].r, (float)px[lo].g, (float)px[lo].b}, {(float)px[hi].r, (float)px[hi].g, (float)px[hi].b}};
     for (int it = 0; it < 4; it++) {
         float s[2][3] = {}, n[2] = {0, 0};
@@ -183,6 +198,7 @@ u64 encode_a1(const Px *px) {
             }
         }
     }
+    error = best;
     return out;
 }
 
@@ -196,6 +212,29 @@ void alpha_ramp(const u8 *b, u8 *out) { // 16 values of a BC3 alpha / BC4 block
     u64 bits = 0;
     for (int i = 0; i < 6; i++) bits |= (u64)b[2 + i] << (8 * i);
     for (int i = 0; i < 16; i++) out[i] = (u8)v[bits >> (3 * i) & 7];
+}
+
+// Takes the second encoder's block where it is closer to the picture than etcpak's. at: every so many words. a1: the format with
+// one-bit alpha, which cannot hold all that etcpak makes.
+void closer(u64 *enc, size_t at, const std::vector<Px> &px, size_t n, bool a1) {
+    std::vector<u64> in(n);
+    std::vector<u32> back(n * 16);
+    for (size_t i = 0; i < n; i++) in[i] = enc[i * at];
+    DecodeRGB(in.data(), back.data(), (int)n * 4, 4);
+    for (size_t i = 0; i < n; i++) {
+        const Px *p = &px[i * 16];
+        bool hole = false;
+        int had = 0, e = 0;
+        for (int k = 0; k < 16; k++) {
+            const u32 d = back[(size_t)(k >> 2) * n * 4 + i * 4 + (size_t)(k & 3)];
+            const int c[3] = {(int)(d & 255), (int)(d >> 8 & 255), (int)(d >> 16 & 255)};
+            hole |= !p[k].a, had += dist2(c, p[k]);
+        }
+        const bool must = hole || (a1 && !(__builtin_bswap64(enc[i * at]) >> 33 & 1));
+        if (!must && had == 0) continue;
+        const u64 v = encode_a1(p, e);
+        if (must || e < had) enc[i * at] = __builtin_bswap64(v);
+    }
 }
 
 void blocks(u8 *data, size_t bytes, int format) {
@@ -226,16 +265,15 @@ void blocks(u8 *data, size_t bytes, int format) {
             }
         }
         if (format == OSK_TEX_UBC1) {
-            CompressEtc2Rgb(img.data(), enc.data(), (u32)n, w, true);
-            for (size_t i = 0; i < n; i++) {
-                bool hole = false;
-                for (int k = 0; k < 16; k++) hole |= !px[i * 16 + (size_t)k].a;
-                if (!hole && __builtin_bswap64(enc[i]) >> 33 & 1) continue;
-                enc[i] = __builtin_bswap64(encode_a1(&px[i * 16]));
-            }
+            CompressEtc2Rgb(img.data(), enc.data(), (u32)n, w, false);
+            closer(enc.data(), 1, px, n, true);
         } else if (format == OSK_TEX_UBC4) CompressEacR(img.data(), enc.data(), (u32)n, w);
         else if (format == OSK_TEX_UBC5) CompressEacRg(img.data(), enc.data(), (u32)n, w);
-        else CompressEtc2Rgba(img.data(), enc.data(), (u32)n, w, true);
+        else {
+            CompressEtc2Rgba(img.data(), enc.data(), (u32)n, w, false);
+            for (Px &p : px) p.a = 255; // the colours have a block of their own, without holes
+            closer(enc.data() + 1, 2, px, n, false);
+        }
         if (g_verify) {
             if (format == OSK_TEX_UBC1) DecodeRGB(enc.data(), back.data(), (int)w, 4);
             else if (format == OSK_TEX_UBC4) DecodeR(enc.data(), back.data(), (int)w, 4);
