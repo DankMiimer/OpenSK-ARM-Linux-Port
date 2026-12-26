@@ -1,18 +1,19 @@
 # OpenSK-KNULLI
 
-Runs [OpenSK-Vita v1.1.1](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.1.1), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS.
+Runs [OpenSK-Vita v1.1.1](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.1.1), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
 
 **Playable, early.** There is no download: you build it, and you convert the data from your own copy of the game. This repository holds no game files, no upstream source and no binaries.
 
 ## Where it runs
 
-It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB on the card and 520 MB of free memory. That is a handheld with 1 GB, if its menu does not keep too much of it.
+It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB on the card and 520 MB of free memory. That is a handheld with 1 GB: an R36S had 780 MB free before the start and 340 MB while playing.
 
 | System | |
 |---|---|
 | KNULLI | Runs: RG34XX SP (Allwinner H700, Mali-G31, Mali's own driver), 720 × 480 |
-| BananaOS | Runs: RG DS (Rockchip RK3568, Mali-G52, Mesa's Panfrost), 640 × 480 on the upper screen. An earlier version, standing still and on benchmark routes; not played yet |
-| muOS, ROCKNIX, AmberELEC, ArkOS, dArkOS, spruceOS, CrossMix and others with PortMaster | Made for them, not started there yet |
+| BananaOS | Runs: RG DS (Rockchip RK3568, Mali-G52, Mesa's Panfrost), 640 × 480 on the upper screen. Walked in eight places and used the menus, by script; sound not listened to yet |
+| ArkOS (ArkOS4Clone) | Runs: R36S (Rockchip RK3326, Mali-G31, 1 GB), 640 × 480. Walked in eight places and used the menus by script, then with its own buttons and sticks. Started by hand with its menu stopped, not from its list, and without voices and music, for which its card had no room |
+| muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix and others with PortMaster | Made for them, not started there yet |
 
 What to expect of the chips:
 
@@ -20,12 +21,12 @@ What to expect of the chips:
 |---|---|---|
 | Allwinner H700 | RG35XX Plus / H / SP, RG28XX, RG34XX, RG40XX, RG CubeXX | the chip it was developed on: 40 fps |
 | Rockchip RK3566, RK3568 | RG353, RG503, RGB30, X55, Miyoo Flip, RG DS | 40 fps on the RG DS |
-| Rockchip RK3326 | R36S, R33S, RG351, ODROID-GO Advance | slower: fewer things in the distance, a smaller world, or 30 fps |
+| Rockchip RK3326 | R36S, R33S, RG351, ODROID-GO Advance | 35 to 39 fps on the R36S, walking, most of it with the world at 70 or 80 % of the screen's size |
 | RK3399, S922X, Snapdragon | RG552, ODROID-GO Ultra, Retroid Pocket 5, Odin 2 | faster: they start with a larger picture |
 | Allwinner A133P | TrimUI Smart Pro, Brick | another make of graphics chip (PowerVR), the least certain |
 | Mali-400, Mali-450, anything with 32 bits | Miyoo Mini, RG35XX (2023), NextOS's boxes | impossible |
 
-Without such a handheld at hand this much was checked: the launcher in imitations of muOS, dArkOS, ArkOS, ROCKNIX, spruceOS and a Miyoo Flip, on a PC, with PortMaster's files (its general `control.txt` was a stand-in); the package with PortMaster's own check; pictures of 480 × 320, 640 × 368, 640 × 480, 704 × 704 and 960 × 544; drivers without `GL_EXT_buffer_storage`; and a program that was slowed down on purpose. Reports are welcome, with `opensk/log.txt`.
+For the ones not at hand this much was checked: the launcher in imitations of muOS, dArkOS, ROCKNIX, spruceOS and a Miyoo Flip, on a PC, with PortMaster's files (its general `control.txt` was a stand-in); the package with PortMaster's own check; pictures of 480 × 320, 640 × 368, 640 × 480, 704 × 704 and 960 × 544; drivers without `GL_EXT_buffer_storage`; and a program that was slowed down on purpose. Reports are welcome, with `opensk/log.txt`.
 
 ## How it works
 
@@ -58,9 +59,9 @@ One to four pictures of a run took longer than 45 ms, the longest 53.
 
 What it does to stay there: tiny things in the distance are left out, the world is drawn a little smaller than the screen (down to 70 % of its width and height; menus and texts stay as sharp as they are), edges are drawn without smoothing, larger things in the distance go. All of it comes back where there is time. Where even that leaves fewer than 34 fps, it goes on at an even 30, and tries 40 again some loading screens later.
 
-On the RG DS (640 × 480, an earlier version), in three saved games, standing still: 39.9 fps, with smooth edges all the time. Without the pace and without smooth edges the same places ran at 45 to 48. It ran the routes at 47 to 60 before there was a pace; they have not been repeated.
+Walking in eight of those saved games, at 640 × 480: 38.9 fps on average on the RG DS, the lowest two or three seconds 33; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 50 on the RG DS and the RG34XX SP.
 
-The first time a shader is needed it has to be built, and the picture stutters. Those of most places are built ahead in the background, once, at the first start: that takes about two minutes on the RG34XX SP and 40 seconds on the RG DS. After that they are loaded on the title screen and while a place is loaded.
+The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. Those of most places are built ahead in the background, once, at the first start: that takes two and a half minutes on the RG34XX SP, under one on the RG DS and four or five on the R36S. Until then a new installation stutters; waiting on the title screen helps. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
 
 ## What was tried
 

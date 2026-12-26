@@ -1199,6 +1199,7 @@ static GLuint program_build(const KesProgram *v, const KesProgram *f, u64 h) {
 }
 
 static void consts_find(Link *l);
+static void learn(const KesProgram *v, const KesProgram *f);
 static void link_make(Link *l, int vi, int fi, int ahead) { /* ahead: only if it is in KES_CACHE */
     const KesProgram *v = &kes_programs[vi], *f = &kes_programs[fi];
     const u64 t0 = kes_time_us(), h = program_hash(v, f);
@@ -1212,6 +1213,7 @@ static void link_make(Link *l, int vi, int fi, int ahead) { /* ahead: only if it
     static int s_listing = -1;
     if (s_listing < 0) s_listing = getenv("KES_PAIRS") && (s_list = fopen(getenv("KES_PAIRS"), "a"));
     if (s_listing && !ahead) fprintf(s_list, "%s %s\n", v->name, f->name), fflush(s_list);
+    if (l->gl && !ahead) learn(v, f);
     u32 n;
     const OskShaderBlob *blob = osk_shader_blobs(&n);
     for (int s = 0; s < 2; s++) {
@@ -1281,12 +1283,42 @@ static Link *link_for(int vi, int fi) {
  * most places need are built ahead, once: on a thread of low priority with a context of its own, which leaves them in KES_CACHE,
  * where link_make finds them.
  * From there it is still a millisecond (libmali) to six (Mesa) for each, so the kes thread fetches them while it has time: on the
- * title screen, in menus, while a place is loaded. */
+ * title screen, in menus, while a place is loaded.
+ * What was needed and is not in that list is written to KES_CACHE/needed.txt, and comes after it from the next start on. */
 static EGLDisplay s_dpy; /* the fences' */
-static atomic_uint s_ahead; /* so many of k_pairs are done with */
+static atomic_uint s_ahead; /* so many of the pairs are done with */
 static const char *const k_pairs[] = {
 #include "kes_pairs.h"
     NULL};
+enum { PAIRS = sizeof k_pairs / sizeof *k_pairs - 1u, LEARNED = 1024 };
+static char *s_learned[LEARNED];
+static u32 s_nlearned; /* at the start; what is learned meanwhile only goes to the file */
+static const char *pair_at(u32 i) { return i < PAIRS ? k_pairs[i] : i - PAIRS < s_nlearned ? s_learned[i - PAIRS] : NULL; }
+static void learned_path(char *out, size_t cap) { snprintf(out, cap, "%s/needed.txt", getenv("KES_CACHE")); }
+static void learned_read(void) { /* before there are other threads */
+    char path[512], line[160];
+    learned_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (s_nlearned < LEARNED && fgets(line, sizeof line, f)) {
+        char *end = strchr(line, '\n'); /* without one: cut off when the battery went */
+        if (!end || !strchr(line, ' ')) continue;
+        *end = 0;
+        if ((s_learned[s_nlearned] = strdup(line))) s_nlearned++;
+    }
+    fclose(f);
+}
+static void learn(const KesProgram *v, const KesProgram *f) {
+    static u32 s_new;
+    char pair[160], path[512];
+    if (!getenv("KES_CACHE") || s_nlearned + s_new >= LEARNED) return;
+    if (snprintf(pair, sizeof pair, "%s %s", v->name, f->name) >= (int)sizeof pair - 1) return;
+    const char *had;
+    for (u32 i = 0; (had = pair_at(i)); i++) if (!strcmp(had, pair)) return;
+    learned_path(path, sizeof path);
+    FILE *out = fopen(path, "a");
+    if (out) fprintf(out, "%s\n", pair), fclose(out), s_new++;
+}
 static int program_named(const char *s, size_t n) {
     for (int i = 0; kes_programs[i].name; i++)
         if (strlen(kes_programs[i].name) == n && !memcmp(kes_programs[i].name, s, n)) return i;
@@ -1297,21 +1329,22 @@ static int pair_named(const char *s, int *vi, int *fi) {
     *vi = program_named(s, (size_t)(gap - s)), *fi = program_named(gap + 1, strlen(gap + 1));
     return *vi >= 0 && *fi >= 0; /* else another version's */
 }
-static struct { u64 shown, spent, last; u32 next, now; } s_time = {.last = ~0ull}; /* the kes thread's: of a picture, without waiting */
+static struct { u64 shown, spent, last, fetched; u32 next; } s_time = {.last = ~0ull}; /* the kes thread's: of a picture, without waiting */
 static int fetch_ahead(void) { /* 0: nothing to do, or no time for it */
     if (s_time.next >= atomic_load_explicit(&s_ahead, memory_order_acquire)) return 0;
-    if ((s_time.last > 5000u || s_time.now) && kes_time_us() - s_time.shown < 50000u) return 0;
+    const u64 t0 = kes_time_us();
+    if ((s_time.last > 5000u || s_time.fetched > 9000u) && t0 - s_time.shown < 50000u) return 0; /* some 12 ms of the 25 at most */
     int vi, fi;
-    if (!pair_named(k_pairs[s_time.next++], &vi, &fi)) return 1;
+    if (!pair_named(pair_at(s_time.next++), &vi, &fi)) return 1;
     Link *l = link_at(vi, fi);
-    if (!l->made) link_make(l, vi, fi, 1), s_time.now++;
+    if (!l->made) link_make(l, vi, fi, 1), s_time.fetched += kes_time_us() - t0;
     return 1;
 }
 static void early_build(void);
 static void *early_main(void *arg) {
     (void)arg;
     early_build();
-    atomic_store_explicit(&s_ahead, sizeof k_pairs / sizeof *k_pairs - 1u, memory_order_release);
+    atomic_store_explicit(&s_ahead, PAIRS + s_nlearned, memory_order_release);
     return NULL;
 }
 static void early_build(void) {
@@ -1331,10 +1364,11 @@ static void early_build(void) {
     if (ctx == EGL_NO_CONTEXT || !p_eglMakeCurrent(s_dpy, surface, surface, ctx)) { printf("kes: no second context, no programs ahead\n"); return; }
     const u64 t0 = kes_time_us();
     u32 built = 0;
-    for (u32 i = 0; k_pairs[i] && s_running > 0; i++) {
+    const char *pair;
+    for (u32 i = 0; (pair = pair_at(i)) && s_running > 0; i++) {
         atomic_store_explicit(&s_ahead, i, memory_order_release);
         int vi, fi;
-        if (!pair_named(k_pairs[i], &vi, &fi)) continue;
+        if (!pair_named(pair, &vi, &fi)) continue;
         const u64 h = program_hash(&kes_programs[vi], &kes_programs[fi]);
         char path[512];
         cache_path(path, sizeof path, h);
@@ -1892,7 +1926,7 @@ static void swap(void) {
     pthread_mutex_unlock(&s_lock);
     late_note(kes_fps() < 60 ? kes_vsync_time(up) : t1);
     kes_st.frames++, kes_st.swap_us += (u32)(t1 - t0);
-    s_time.spent -= t1 - t0 /* taken off again when the batch is counted */, s_time.shown = t1, s_time.now = 0;
+    s_time.spent -= t1 - t0 /* taken off again when the batch is counted */, s_time.shown = t1, s_time.fetched = 0;
 }
 
 /* How many refreshes a picture is up for: one and two in turn, so that there are 40 of them on a screen of 60 Hz; on faster ones what
@@ -2215,7 +2249,7 @@ int sceGxmInitialize(const SceGxmInitializeParams *p) {
     s_etc2 = stat("ux0:data/opensk/etc2.txt", &st) == 0;
     snprintf(s_shot_path, sizeof s_shot_path, "%s", getenv("KES_SHOT") ? getenv("KES_SHOT") : "/tmp/opensk.ppm");
     if (getenv("KES_SHOT")) signal(SIGUSR1, shot_signal);
-    if (getenv("KES_CACHE")) mkdir(getenv("KES_CACHE"), 0755);
+    if (getenv("KES_CACHE")) mkdir(getenv("KES_CACHE"), 0755), learned_read();
     s_q = (u32 *)malloc(Q_WORDS * 4u);
     if (!s_q) return SCE_GXM_ERROR_OUT_OF_MEMORY;
     sem_t up;
