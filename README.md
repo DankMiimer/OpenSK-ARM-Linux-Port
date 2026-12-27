@@ -1,4 +1,4 @@
-# OpenSK-KNULLI
+# OpenSK-ARM-Linux-Port
 
 Runs [OpenSK-Vita v1.1.1](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.1.1), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
 
@@ -11,7 +11,7 @@ It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB o
 | System | |
 |---|---|
 | KNULLI | Runs: RG34XX SP (Allwinner H700, Mali-G31, Mali's own driver), 720 × 480 |
-| BananaOS | Runs: RG DS (Rockchip RK3568, Mali-G52, Mesa's Panfrost), 640 × 480 on the upper screen. Walked in eight places and used the menus, by script; sound not listened to yet |
+| BananaOS | Runs: RG DS (Rockchip RK3568, Mali-G52, Mesa's Panfrost), 640 × 480 on the upper screen. Walked in eight places and used the menus, by script; sound works |
 | ArkOS (ArkOS4Clone) | Runs: R36S (Rockchip RK3326, Mali-G31, 1 GB), 640 × 480. Walked in eight places and used the menus by script, then with its own buttons and sticks. Started by hand with its menu stopped, not from its list, and without voices and music, for which its card had no room |
 | muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix and others with PortMaster | Made for them, not started there yet |
 

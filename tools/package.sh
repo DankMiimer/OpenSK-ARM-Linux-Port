@@ -21,7 +21,7 @@ files = {  # name in the package: (content, may be run)
     "opensk/settings.default": ((here / "port/settings.sh").read_bytes(), False),
     "opensk/port.json": ((here / "port/port.json").read_bytes(), False),
     "opensk/README.md": ((here / "README.md").read_bytes(), False),
-    "opensk/licenses/LICENSE.OpenSK-KNULLI.txt": ((here / "LICENSE").read_bytes(), False),
+    "opensk/licenses/LICENSE.OpenSK-ARM-Linux-Port.txt": ((here / "LICENSE").read_bytes(), False),
     "opensk/licenses/LICENSE.OpenSK-Vita.txt": ((engine / "LICENSE").read_bytes(), False),
     "opensk/data/put the converted data here.txt": (b"The converted data of your own copy of the game goes into this folder. README.md tells how it is made.\n", False),
 }
