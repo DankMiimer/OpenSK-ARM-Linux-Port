@@ -1283,7 +1283,7 @@ static Link *link_for(int vi, int fi) {
  * most places need are built ahead, once: on a thread of low priority with a context of its own, which leaves them in KES_CACHE,
  * where link_make finds them.
  * From there it is still a millisecond (libmali) to six (Mesa) for each, so the kes thread fetches them while it has time: on the
- * title screen, in menus, while a place is loaded.
+ * title screen, in menus, while a place is loaded, and while a picture waits for its turn on the screen.
  * What was needed and is not in that list is written to KES_CACHE/needed.txt, and comes after it from the next start on. */
 static EGLDisplay s_dpy; /* the fences' */
 static atomic_uint s_ahead; /* so many of the pairs are done with */
@@ -1329,16 +1329,27 @@ static int pair_named(const char *s, int *vi, int *fi) {
     *vi = program_named(s, (size_t)(gap - s)), *fi = program_named(gap + 1, strlen(gap + 1));
     return *vi >= 0 && *fi >= 0; /* else another version's */
 }
-static struct { u64 shown, spent, last, fetched; u32 next; } s_time = {.last = ~0ull}; /* the kes thread's: of a picture, without waiting */
-static int fetch_ahead(void) { /* 0: nothing to do, or no time for it */
+static struct { u64 shown, spent, last, fetched, one; u32 next; } s_time = {.last = ~0ull, .one = 6000u}; /* the kes thread's: of a picture, without waiting */
+static int fetch_one(void) { /* 0: there is none */
     if (s_time.next >= atomic_load_explicit(&s_ahead, memory_order_acquire)) return 0;
-    const u64 t0 = kes_time_us();
-    if ((s_time.last > 5000u || s_time.fetched > 9000u) && t0 - s_time.shown < 50000u) return 0; /* some 12 ms of the 25 at most */
     int vi, fi;
     if (!pair_named(pair_at(s_time.next++), &vi, &fi)) return 1;
     Link *l = link_at(vi, fi);
-    if (!l->made) link_make(l, vi, fi, 1), s_time.fetched += kes_time_us() - t0;
+    if (l->made) return 1;
+    const u64 t0 = kes_time_us();
+    link_make(l, vi, fi, 1);
+    const u64 us = kes_time_us() - t0;
+    s_time.fetched += us, s_time.one = us > s_time.one ? us : (s_time.one * 15u + us) / 16u; /* what one takes, rather too much */
     return 1;
+}
+static int fetch_ahead(void) { /* with nothing to do. 0: none, or no time for it */
+    if ((s_time.last > 5000u || s_time.fetched > 9000u) && kes_time_us() - s_time.shown < 50000u) return 0; /* some 12 ms of the 25 at most */
+    return fetch_one();
+}
+static void wait_until(u64 due) {
+    u64 now = kes_time_us();
+    while (now + s_time.one + 2000u < due && fetch_one()) now = kes_time_us();
+    if (now < due) usleep((useconds_t)(due - now));
 }
 static void early_build(void);
 static void *early_main(void *arg) {
@@ -1997,7 +2008,7 @@ static void present(const u32 *w) { /* address, width, height */
     }
     if (T.waiting) { /* two are done: the first has the time it needs */
         const u64 now = kes_time_us();
-        if (now < T.due) usleep((useconds_t)(T.due - now)), s_time.spent -= T.due - now, kes_st.swap_us += (u32)(T.due - now);
+        if (now < T.due) wait_until(T.due), s_time.spent -= T.due - now, kes_st.swap_us += (u32)(T.due - now);
         swap();
     }
     Image *m = NULL;
