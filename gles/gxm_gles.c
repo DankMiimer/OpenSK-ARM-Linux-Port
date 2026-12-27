@@ -1329,7 +1329,7 @@ static int pair_named(const char *s, int *vi, int *fi) {
     *vi = program_named(s, (size_t)(gap - s)), *fi = program_named(gap + 1, strlen(gap + 1));
     return *vi >= 0 && *fi >= 0; /* else another version's */
 }
-static struct { u64 shown, spent, last, fetched, one; u32 next; } s_time = {.last = ~0ull, .one = 6000u}; /* the kes thread's: of a picture, without waiting */
+static struct { u64 shown, spent, last, fetched, usual; u32 next; } s_time = {.last = ~0ull, .usual = 5000u}; /* the kes thread's: of a picture, without waiting */
 static int fetch_one(void) { /* 0: there is none */
     if (s_time.next >= atomic_load_explicit(&s_ahead, memory_order_acquire)) return 0;
     int vi, fi;
@@ -1339,7 +1339,7 @@ static int fetch_one(void) { /* 0: there is none */
     const u64 t0 = kes_time_us();
     link_make(l, vi, fi, 1);
     const u64 us = kes_time_us() - t0;
-    s_time.fetched += us, s_time.one = us > s_time.one ? us : (s_time.one * 15u + us) / 16u; /* what one takes, rather too much */
+    s_time.fetched += us, s_time.usual = (s_time.usual * 15u + us) / 16u;
     return 1;
 }
 static int fetch_ahead(void) { /* with nothing to do. 0: none, or no time for it */
@@ -1348,8 +1348,10 @@ static int fetch_ahead(void) { /* with nothing to do. 0: none, or no time for it
 }
 static void wait_until(u64 due) {
     u64 now = kes_time_us();
-    while (now + s_time.one + 2000u < due && fetch_one()) now = kes_time_us();
-    if (now < due) usleep((useconds_t)(due - now));
+    while (now + s_time.usual * 3u / 2u + 2000u < due && fetch_one()) now = kes_time_us();
+    if (now >= due) return;
+    if (due - now > 8000u) s_time.usual -= s_time.usual / 64u; /* too few that took long must not end it for good */
+    usleep((useconds_t)(due - now));
 }
 static void early_build(void);
 static void *early_main(void *arg) {
