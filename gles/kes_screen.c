@@ -4,8 +4,11 @@
 #include "kes.h"
 #include "swf/swf_int.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
+#include <sys/mman.h>
 
 int osk_ui_active(void);          /* ui/ui.h */
 int osk_app_race_menu_open(void); /* app/app.h */
@@ -22,6 +25,11 @@ int kes_size_take(unsigned w, unsigned h) {
     }
     s_w = w, s_h = h;
     return 1;
+}
+int kes_only_size(const char *quality) { /* "m3 res=720x480" and nothing else */
+    unsigned w, h;
+    int n = 0;
+    return sscanf(quality, "m3 res=%ux%u %n", &w, &h, &n) == 2 && !quality[n];
 }
 int kes_size_is(unsigned w, unsigned h) { return s_w && w == s_w && h == s_h; }
 float kes_aspect(void) { return s_w ? (float)s_w / (float)s_h : 960.f / 544.f; }
@@ -43,6 +51,22 @@ static float zoom_of(const char *file) {
     return kes_ui_size();
 }
 void kes_ui_movie(const char *file) { s_zoom = file ? zoom_of(file) : 1.f; }
+void kes_forget(const void *p, size_t n) {
+    const uintptr_t a = ((uintptr_t)p + 65535u) & ~(uintptr_t)65535u, e = ((uintptr_t)p + n) & ~(uintptr_t)65535u;
+    if (e > a) madvise((void *)a, e - a, MADV_DONTNEED);
+}
+float kes_ui_dense(void) { return s_zoom > 1.f ? fmaxf(1.f, s_zoom * (s_w ? (float)s_w / 960.f : 1.f)) : 1.f; }
+void kes_ui_snap(float *x, float *y) {
+    if (s_zoom <= 1.f) { /* as the engine does it */
+        if (x) *x = floorf(*x * 4.f + 0.5f) * 0.25f;
+        if (y) *y = floorf(*y + 0.5f);
+        return;
+    }
+    /* kes_place: where it will be */
+    const float extra = kes_ui_height() - 544.f * s_zoom, f = s_w ? (float)s_w / 960.f : 1.f, left = 480.f - 480.f * s_zoom, top = extra < 1.f ? 0.5f * extra : 0.f;
+    if (x) *x = (floorf((*x * s_zoom + left) * f + 0.5f) / f - left) / s_zoom;
+    if (y) *y = (floorf((*y * s_zoom + top) * f + 0.5f) / f - top) / s_zoom;
+}
 void kes_ui_rect(float w, float h, double rect[4]) {
     const float vw = w / s_zoom, all = kes_ui_height() * w / 960.f / s_zoom, vh = s_zoom > 1.f && all < h ? all : h;
     rect[0] = 0.5 * (w - vw), rect[1] = 0.5 * (h - vh), rect[2] = vw, rect[3] = vh;
@@ -99,6 +123,7 @@ void kes_ui_fit(SwfPlayer *p, const char *file) {
     }
     if (!strcmp(file, "tweenmenu") && kes_ui_wide() < 900.f) { /* the lowest word above the bar */
         swf_set(p, swf_path(p, "TweenMenu_mc"), "_y", swf_num(360 - 22)); /* not only its words: those grow by its timeline */
+        swf_set(p, swf_path(p, "TweenMenu_mc"), "_xscale", swf_num(95)); /* and the sign beside the chosen one goes past the edge */
         swf_set(p, swf_path(p, "TweenMenu_mc.BottomBarTweener_mc.BottomBar_mc"), "_y", swf_num(35 + 22));
     }
     const double left = seen[0] + 23, right = seen[0] + seen[2] - 23, top = seen[1], bottom = seen[1] + seen[3];
@@ -318,6 +343,56 @@ float kes_ui_book(void) { /* until it fills the width, where there is the height
     const float room = kes_ui_height() / 544.f, size = kes_ui_size() < room ? kes_ui_size() : room;
     return size < 1.2f ? size : 1.2f;
 }
+/* The local map. The engine draws a picture of 640 x 368 of what is in the map's window, for every frame. Here the picture is of
+ * what is on the screen and a little around it, in the screen's own pixels; it is drawn again when the view leaves it, or a few times
+ * after it is opened, while things are still being read. */
+#define LOCAL_MORE 1.25f
+#define LOCAL_WINDOW 800.f /* the window's width on the stage: as large as the menus are here, it is larger than the screen */
+static struct { float seen[2], wide, at[2], width; int age, fresh, open; } s_local;
+unsigned kes_local_size(int tall) {
+    if (!s_w) return tall ? 368u : 640u;
+    const unsigned w = (unsigned)((float)s_w * LOCAL_MORE) & ~15u;
+    return tall ? (w * s_h / s_w) & ~1u : w;
+}
+void kes_local_open(void) { s_local.open = 0; }
+void kes_local_look(const float at[2], float width) {
+    const float moved[2] = {at[0] - s_local.seen[0], at[1] - s_local.seen[1]};
+    const float wide = width * fminf(kes_ui_wide() / LOCAL_WINDOW, 1.f), high = wide / kes_aspect(), room = 0.5f * (LOCAL_MORE - 1.f);
+    s_local.seen[0] = at[0], s_local.seen[1] = at[1], s_local.wide = wide;
+    const float dx = fabsf(at[0] - s_local.at[0]) + 0.5f * wide, dy = fabsf(at[1] - s_local.at[1]) + 0.5f * high;
+    s_local.age++;
+    s_local.fresh = !s_local.open || dx > 0.5f * s_local.width || dy > 0.5f * s_local.width / kes_aspect() || s_local.width > 1.6f * wide ||
+                    (s_local.age < 240 && s_local.age % 40 == 0);
+    if (!s_local.fresh) return;
+    const int leads = s_local.open && fabsf(moved[0]) + fabsf(moved[1]) > 0.f; /* most of what is around it lies ahead */
+    if (!s_local.open) s_local.age = 0;
+    s_local.open = 1, s_local.width = wide * LOCAL_MORE;
+    s_local.at[0] = at[0] + (leads ? 0.8f * room * wide * (moved[0] > 0.f ? 1.f : moved[0] < 0.f ? -1.f : 0.f) : 0.f);
+    s_local.at[1] = at[1] + (leads ? 0.8f * room * high * (moved[1] > 0.f ? 1.f : moved[1] < 0.f ? -1.f : 0.f) : 0.f);
+}
+void kes_local_rect(float at[2], float *width) { at[0] = s_local.at[0], at[1] = s_local.at[1], *width = s_local.width; }
+int kes_local_fresh(void) { return s_local.fresh; }
+
+/* What the map's pad moves is the map: what is chosen is in the middle of the screen. The original marks it, by its cursor's movie. */
+void osk_gfx_ui_poly(int image, const float x[4], const float y[4], float u0, float v0, float u1, float v1, unsigned rgba, unsigned add);
+static int s_cross;
+void kes_map_cross(int shown, int chosen) { s_cross = !shown ? 0 : chosen ? 2 : 1; }
+void kes_map_draw(const char *file) {
+    if (strcmp(file, "map") || !s_cross) return;
+    const unsigned alpha = s_cross > 1 ? 0x70u : 0xE6u;
+    for (int back = 1; back >= 0; back--) /* its dark rim first */
+        for (int i = 0; i < 4; i++) {
+            const float o = back ? 1.6f : 0.f, from = 6.f - o, to = 21.f + o, a = 1.9f + o, b = 0.5f + o;
+            const float along[4] = {from, to, to, from}, across[4] = {-a, -b, b, a};
+            float x[4], y[4];
+            for (int k = 0; k < 4; k++) {
+                const float u = i & 1 ? -along[k] : along[k];
+                x[k] = 480.f + (i & 2 ? across[k] : u), y[k] = 272.f + (i & 2 ? u : across[k]);
+            }
+            osk_gfx_ui_poly(0, x, y, 0.f, 0.f, 0.f, 0.f, (back ? alpha * 3u / 5u : alpha) << 24 | (back ? 0u : 0xE8F0F0u), 0);
+        }
+}
+
 float kes_ui_over(void) {
     const float over = kes_ui_height() / 544.f / zoom_of("map");
     return over > 1.f ? over : 1.f;
@@ -339,9 +414,23 @@ void kes_prompt(const float *first, size_t stride, unsigned n) {
 /* In a menu everything stays together in the middle, and what is wide and reaches the sheet's upper or lower edge (shades), or goes
  * from one to the other (panels, their lines), goes on to the screen's. In play there are only the few things of the HUD: those above
  * go up, those below go down. */
+static int s_as_is;
+void kes_ui_as_is(int on) { s_as_is = on; }
 void kes_place(float *xy, size_t stride, int fixed) {
+    if (s_as_is) return;
     const float z = s_zoom, extra = kes_ui_height() - 544.f * z;
 #define V(i) ((float *)((char *)xy + (i) * stride))
+    if (fixed) { /* the local map: all of the screen, and what of its picture that is */
+        const int all = kes_ui_wide() <= LOCAL_WINDOW;
+        const float mx = 0.25f * (V(0)[0] + V(1)[0] + V(2)[0] + V(3)[0]), my = 0.25f * (V(0)[1] + V(1)[1] + V(2)[1] + V(3)[1]);
+        for (int i = 0; i < 4 && s_local.width > 0.f; i++) {
+            const float sx = V(i)[0] < mx ? -0.5f : 0.5f, sy = V(i)[1] < my ? -0.5f : 0.5f;
+            if (all) V(i)[0] = 480.f + 960.f * sx, V(i)[1] = (0.5f + sy) * kes_ui_height();
+            V(i)[2] = 0.5f + (s_local.seen[0] - s_local.at[0] + sx * s_local.wide) / s_local.width;
+            V(i)[3] = 0.5f + ((s_local.at[1] - s_local.seen[1]) * kes_aspect() + sy * s_local.wide * (all ? 1.f : kes_aspect() * 9.f / 16.f)) / s_local.width;
+        }
+        if (all) return;
+    }
     if (extra < 1.f) { /* the menu's stage reaches beyond the screen */
         if (z > 1.f)
             for (int i = 0; i < 4; i++) V(i)[0] = 480.f + (V(i)[0] - 480.f) * z, V(i)[1] = V(i)[1] * z + 0.5f * extra;
@@ -357,7 +446,7 @@ void kes_place(float *xy, size_t stride, int fixed) {
     }
     float move = 0.5f * extra;
     const float middle = 0.5f * (y0 + y1);
-    const int wide = !fixed && (x1 - x0 > 200.f || (y0 < 4.f && y1 > 540.f)), menu = z > 1.f || osk_ui_active() || osk_app_race_menu_open();
+    const int wide = (x1 - x0 > 200.f || (y0 < 4.f && y1 > 540.f)), menu = z > 1.f || osk_ui_active() || osk_app_race_menu_open();
     if (!menu && !(wide && y1 - y0 > 400.f)) {
         const int prompt = x0 > s_prompt[0] - 1.f && y0 > s_prompt[1] - 1.f && x1 < s_prompt[2] + 1.f && y1 < s_prompt[3] + 1.f;
         if (!prompt) move = middle < 150.f ? 0.f : middle > 400.f ? extra : move;

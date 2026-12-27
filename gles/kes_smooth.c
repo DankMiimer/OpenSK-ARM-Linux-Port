@@ -2,7 +2,7 @@
  * larger (70 % of the width and height save two to three milliseconds a picture on a Mali-G31), and edges that are not smooth (four
  * samples a pixel: one and a half to two). Fewer pixels are hardly seen on screens as small as these, jagged edges are. So where the
  * chip does not keep up, one after the other: the world at 80 %, tiny things in the distance left out, the world at 70 %, larger
- * things left out, and last of all the smooth edges. Where there is time it all comes back, the other way round.
+ * things left out, the world at 64 %, and last of all the smooth edges. Where there is time it all comes back, the other way round.
  *
  * Too much is when pictures come late (late_note, gxm_gles.c) and the chip is busy. How busy says little about how much more fits in:
  * with a turn to keep, a picture's triangles and its pixels are worked on one after the other, with more to do the next one's
@@ -70,7 +70,7 @@ static int pace(u64 now, int gap, int spent) {
     static u32 n, out;
     static u64 from, since, wait = 60000000u;
     if (on < 0) on = !kes_env("KES_FPS", 0);
-    if (!on) return 0;
+    if (!on || kes_fps_mode()) return 0;
     if (gap) {
         n = out = 0, bad = 0, from = now;
         if (kes_fps() != 30 || now - since < wait) return 0;
@@ -87,7 +87,7 @@ static int pace(u64 now, int gap, int spent) {
     return 30;
 }
 
-static const u8 k_size[] = {100, 80, 70}; /* percent of the width and the height */
+static const u8 k_size[] = {100, 80, 70, 64}; /* percent of the width and the height */
 #define SMALL 1 /* 80 %: so far before anything is left out */
 int kes_size(u32 i) { return i < sizeof k_size ? k_size[i] : 0; }
 
@@ -100,7 +100,7 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
     static float share, sum, mean;
     if (!ready) {
         ready = 1, clock_open();
-        const int percent = kes_env("KES_LEAST", 70);
+        const int percent = kes_env("KES_LEAST", 64);
         while (least < (int)sizeof k_size - 1 && k_size[least + 1] >= percent) least++;
         at = SMALL < least ? SMALL : least; /* most places need it */
     }
@@ -119,14 +119,14 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
     sum += took * share, n++;
     if (n >= 16u || !mean) mean = sum / (float)n;
     if (late) {
-        const int most = sizes ? least : 0, small = SMALL < most ? SMALL : most;
+        const int most = sizes ? least : 0, last_but = most > 2 ? 2 : most, small = SMALL < most ? SMALL : most;
         const int again = since && now - since < 30000000u; /* more was tried here not long ago */
         const int all = px > 41.f && kes_cull_lod() > 4.5f; /* the engine leaves out as much as it ever does (gfx_governor.h) */
         n = 0, sum = 0.f, l.hold = hold = 1;
         spent = all && (mean < turn * BUSY || (at >= most && !(edges && on)));
         if (mean < turn * BUSY) { l.less = 1; return l; }
         if (at < small) at++;
-        else if (!all && tries < (at < most ? 4u : 12u) && (px < TINY || at >= most)) { tries++, l.less = 1; return l; }
+        else if (!all && tries < (at < last_but ? 4u : 12u) && (px < TINY || at >= last_but)) { tries++, l.less = 1; return l; }
         else if (at < most) at++;
         else if (edges && on) on = 0;
         else return l;
@@ -137,6 +137,7 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
         l.hold = hold = mean > turn * MORE || (edges && !on);
         if (now < until) return l;
         if (edges && !on && mean < turn * ROOM) on = 1;
+        else if (sizes && at > 2 && mean < turn * (SIZE + 0.02f)) at--; /* what was left out for it stays so */
         else if (sizes && at && mean < turn * SIZE && px <= TINY + 1.f) at--;
         else return l;
         since = now;

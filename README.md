@@ -1,6 +1,6 @@
 # OpenSK-ARM-Linux-Port
 
-Runs [OpenSK-Vita v1.1.1](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.1.1), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
+Runs [OpenSK-Vita v1.2.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.2.0), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
 
 **Playable, early.** There is no download: you build it, and you convert the data from your own copy of the game. This repository holds no game files, no upstream source and no binaries.
 
@@ -14,6 +14,8 @@ It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB o
 | BananaOS | Runs: RG DS (Rockchip RK3568, Mali-G52, Mesa's Panfrost), 640 × 480 on the upper screen. Walked in eight places and used the menus, by script; sound works |
 | ArkOS (ArkOS4Clone) | Runs: R36S (Rockchip RK3326, Mali-G31, 1 GB), 640 × 480. Walked in eight places and used the menus by script, then with its own buttons and sticks. Started by hand with its menu stopped, not from its list, and without voices and music, for which its card had no room |
 | muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix and others with PortMaster | Made for them, not started there yet |
+
+The version for OpenSK-Vita 1.2.0 has only run on the RG34XX SP so far. What is said here about the RG DS and the R36S was seen and measured with the one before, for 1.1.1.
 
 What to expect of the chips:
 
@@ -33,50 +35,51 @@ For the ones not at hand this much was checked: the launcher in imitations of mu
 The engine, its Vita renderer and its Vita program are compiled as they are, but for the shape of the picture. This project puts the Vita's graphics library underneath them:
 
 - `gles/gxm_gles.c`: SceGxm on OpenGL ES 3.1, on a thread of its own. Memory blocks are mapped GL buffers, so vertices, indices and uniforms are not copied. For drivers without `GL_EXT_buffer_storage`, and for Panfrost, it notes which pages were written to and copies those. (Panfrost searches the indices of every draw for the lowest and the highest one, in memory that is slow to read. Told the range with `glDrawRangeElements`, it went from 16 to 60 fps.)
-- `gles/cg2essl.py`: translates the engine's Cg shaders to GLSL ES when you build.
-- `gles/screen.py` and `kes_screen.c`: the Vita's picture is always 16 : 9. These change the few lines of the engine that say so, in copies made when you build: the view gets the screen's shape, 3 : 2 or 4 : 3 or square, menus keep their proportions and their panels reach the edges. They also mend a few things of the engine: hips that stay behind when a blow turns the chest, glowing armor that does not bend with the body, horses that stumble over a kerb.
+- `gles/cg2essl.py`: translates the engine's Cg shaders to GLSL ES when you build. On the way, fog and smoke learn to fade out before what is behind them, where they stood as flat walls, and the ground keeps its texture much farther away.
+- `gles/screen.py` and `kes_screen.c`: the Vita's picture is always 16 : 9. These change the few lines of the engine that say so, in copies made when you build: the view gets the screen's shape, 3 : 2 or 4 : 3 or square, menus keep their proportions and their panels reach the edges. They also mend a few things of the engine: hips that stay behind when a blow turns the chest, glowing armor that does not bend with the body, horses that stumble over a kerb, a character that falls out of the loading screen. And people's shadows are drawn anew with every picture, or every second one where time is short; upstream does it with every fourth or sixth.
+- `gles/kes_creator.c`: the character creator, larger.
 - `gles/kes_hooks.c`: two things the engine does for the Vita's chip. That one shades only what is seen in the end, so solid things came sorted by material; a Mali shades whatever is nearest so far, so they now come in three bands of distance, near ones first, which makes the slowest places 3 to 18 % faster on an RG34XX SP. And the engine leaves out small distant things when there is no time for them: it now counts the pictures the screen had to go without, where it used to take nearly every picture for late, so places with time to spare show everything.
 - `gles/kes_vsync.c`, `kes_smooth.c`: the pace of 40 pictures a second, smooth edges (four samples a pixel) wherever there is time for them, and the size at which the world is drawn.
 - `gles/kes_pad.c`: Xbox buttons, in play, in the menus and on the pictures of buttons; PlayStation's as a choice.
 - `gles/kes_*.c`: screen, buttons, sound and the few system calls the program uses, through SDL2. EGL and OpenGL ES are looked up when the program starts, and only old names of glibc are used, so that one file fits every system.
 - `gles/include/psp2/`: declarations of just those calls, written for this project. No Vita SDK is needed.
-- `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, the clothes and armor that the converter leaves out, and what can be seen from where in the walled cities.
+- `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, menus and letters in finer pixels (they are drawn twice as large as on a Vita), loose things that do not sink into tables, and what can be seen from where in the walled cities.
 - `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four.
 
 ## Speed
 
 It runs at 40 fps, a pace that these chips can hold, where 60 only came and went. `KES_FPS` in `opensk/settings.sh` sets 30 or 60 instead. Between two refreshes of a 60 Hz screen there is no room for a 40th of a second, so a picture stays for one refresh, the next for two, always in turn.
 
-On the RG34XX SP, in 16 saved games from all over the map, the slowest place known among them, walking: 38.0 to 39.7 fps (its screen has 59.6 Hz, so 39.7 is the most there can be). Upstream's benchmark routes, the worse of two runs each:
+On the RG34XX SP, walking in 48 saved games from all over the map: 38.8 fps on average with the loading screens, 38 to 39.7 in each place but one, which has 37.5 (its screen has 59.6 Hz, so 39.7 is the most there can be). The lowest three seconds of all were at 32. Upstream's benchmark routes, the worse of two runs each:
 
 | Route | on average | 95 and 99 of 100 frames within |
 |---|---|---|
-| Riverwood, walking | 39.6 fps | 34.1 / 38.7 ms |
-| Whiterun, city | 39.5 fps | 34.3 / 36.8 ms |
-| Flight from Riverwood to Whiterun | 39.4 fps | 34.1 / 39.7 ms |
+| Riverwood, walking | 39.5 fps | 34.1 / 36.2 ms |
+| Whiterun, city | 39.3 fps | 34.5 / 40.8 ms |
+| Flight from Riverwood to Whiterun | 39.2 fps | 34.4 / 40.6 ms |
 
-One to four pictures of a run took longer than 45 ms, the longest 53.
+None to five pictures of a run took longer than 45 ms, the longest 55.
 
-What it does to stay there: tiny things in the distance are left out, the world is drawn a little smaller than the screen (down to 70 % of its width and height; menus and texts stay as sharp as they are), edges are drawn without smoothing, larger things in the distance go. All of it comes back where there is time. Where even that leaves fewer than 34 fps, it goes on at an even 30, and tries 40 again some loading screens later.
+What it does to stay there: tiny things in the distance are left out, the world is drawn a little smaller than the screen (down to 64 % of its width and height; menus and texts stay as sharp as they are), larger things in the distance go, and last of all edges are drawn without smoothing. All of it comes back where there is time. Where even that leaves fewer than 34 fps, it goes on at an even 30, and tries 40 again some loading screens later.
 
-Walking in eight of those saved games, at 640 × 480: 39.1 fps on average on the RG DS, the lowest two or three seconds 35; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 40 on the RG DS and the RG34XX SP.
+Walking in eight of those saved games, at 640 × 480, with the version before: 39.1 fps on average on the RG DS, the lowest two or three seconds 35; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 40 on the RG DS and the RG34XX SP.
 
 The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. Those of most places are built ahead in the background, once, at the first start: that takes two and a half minutes on the RG34XX SP, under one on the RG DS and four or five on the R36S. Until then a new installation stutters; waiting on the title screen helps. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
 
 ## What was tried
 
-On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output; talking, buying, stealing, training, favorites, cooking, alchemy, enchanting and disenchanting, and working at the forge, grindstone, workbench, tanning rack and smelter. Opened and looked at, but not used in play: selling up to the last question, gifts, books, locks, renting a bed, levelling up. 48 saved games from all over the map, loaded one after the other in 20 minutes: no crash, 39.0 fps on average. Not tried: playing for hours, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
+On the RG34XX SP: new game up to the roll call in Helgen, making a character, walking, drawing and swinging a weapon, blocking, riding, the journal, inventory, map, skills and magic menus, saving, loading, music and sound output; talking, buying, stealing, training, favorites, cooking, alchemy, enchanting and disenchanting, and working at the forge, grindstone, workbench, tanning rack and smelter. Opened and looked at, but not used in play: selling up to the last question, gifts, books, locks, renting a bed, levelling up. 48 saved games from all over the map, loaded one after the other, with a walk in each, in 17 minutes: no crash, never less than 875 MB of memory free. Not tried: playing for hours, playing through quests and dungeons, the add-ons. What the engine itself does and does not have is described upstream; there is no music on the title screen, for one.
 
 ## Build
 
 On Linux or WSL with Bash, CMake 3.20+, Ninja, Python 3 and the GNU AArch64 cross compiler. `SYSROOT` is a folder with `include/{EGL,GLES3,KHR,SDL2}` and any ARM64 `libSDL2.so` in `lib/`.
 
 ```bash
-git clone --depth 1 --branch v1.1.1 https://github.com/j-w-i/OpenSK-Vita.git engine
+git clone --depth 1 --branch v1.2.0 https://github.com/j-w-i/OpenSK-Vita.git engine
 bash build_gles.sh engine SYSROOT build            # -> build/opensk
 ```
 
-Convert the data with upstream's converter ([its instructions](https://github.com/j-w-i/OpenSK-Vita/blob/v1.1.1/docs/INSTALL.md)), then what this port wants besides (`HOST` is the folder where upstream's tools were built, `SKYRIM` the game's `Data`), then the textures. This changes the files in place, so keep a copy or be ready to convert again; the folder is then for this port only.
+Convert the data with upstream's converter ([its instructions](https://github.com/j-w-i/OpenSK-Vita/blob/v1.2.0/docs/INSTALL.md)), then what this port wants besides (`HOST` is the folder where upstream's tools were built, `SKYRIM` the game's `Data`), then the textures. This changes the files in place, so keep a copy or be ready to convert again; the folder is then for this port only.
 
 ```bash
 bash tools/build_etc2.sh engine ETCPAK etc2        # ETCPAK: a checkout of github.com/wolfpld/etcpak
@@ -130,6 +133,10 @@ The buttons are those of Skyrim on an Xbox, by the printed letters:
 | Select + Start, pressed briefly | the engine's numbers on the screen, on and off |
 
 Without L3 and R3, D-pad down sneaks and left changes the view. With one stick, L1 and the four letters look around; without any, the D-pad walks as well. There is no sprint then.
+
+What you lift stays in the hand: hold A until it is up, let go, and press A again to put it down.
+
+Journal, System, Settings, Display, "Graphics Mode": Performance is what this page describes. Visuals sees much farther, at 30 fps at most. Battery holds an even 30.
 
 If A and B, X and Y are the wrong way round: Journal, System, Settings, Gameplay, "Swap A/B and X/Y".
 

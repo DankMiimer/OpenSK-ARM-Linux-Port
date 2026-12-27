@@ -11,10 +11,15 @@ unsigned kes_band(float distance);
 int kes_late(void); /* gxm_gles.c */
 float kes_cull_lod(void); /* how much simpler things in the distance are, 1 to 5 */
 float kes_shine_px(void); /* what is smaller mirrors nothing */
+unsigned kes_shadow_res(void); /* the shadow map's width: KES_SHADOW, or by how much memory there is */
+unsigned kes_shadow_gap(void); /* pictures from one drawing of people's shadows to the next */
+int kes_soft(void); /* can a program read the depth drawn so far? (gxm_gles.c) */
 float kes_cull_px(void); /* what is smaller than this and far away is left out (gfx_governor.h) */
 void kes_world_done(void); /* the world is drawn, now come the texts and menus (gxm_gles.c) */
 void kes_still(const void *p, unsigned size); /* a mesh's indices, which stay as they are (gxm_gles.c) */
 int kes_fps(void); /* pictures a second: 60, 40 or 30 (KES_FPS) */
+int kes_fps_mode(void); /* what the game's Graphics Mode asks for, 0: nothing */
+void kes_mode(int vblanks);
 /* The vertex program of an effect shader that follows the bones (cg2essl.py, skinned_effects); any other name as it is. */
 const char *kes_skinned(const char *vname);
 #define gfx_range_alloc kes_hook_range_alloc
@@ -25,6 +30,6 @@ void *kes_memcpy(void *d, const void *s, size_t n);
 void kes_real_bc(const void *p);
 #undef memcpy
 #define memcpy kes_memcpy
-#define gfx_texture_create_raw(p, f, ...) (kes_real_bc((f) == SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR ? (p) : NULL), gfx_texture_create_raw(p, f, __VA_ARGS__))
+#define gfx_texture_create_raw(p, f, ...) (kes_real_bc((f) == SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR || (f) == SCE_GXM_TEXTURE_FORMAT_UBC4_R111 ? (p) : NULL), gfx_texture_create_raw(p, f, __VA_ARGS__))
 #endif
 #endif

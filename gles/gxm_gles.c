@@ -357,6 +357,7 @@ static const struct Format {
     [SCE_GXM_TEXTURE_FORMAT_UBC2_ABGR] = {16, 4, OSK_TEX_UBC2, GL_COMPRESSED_RGBA8_ETC2_EAC, 0, 0, {0, 1, 2, 3}},
     [SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR] = {16, 4, OSK_TEX_UBC3, GL_COMPRESSED_RGBA8_ETC2_EAC, 0, 0, {0, 1, 2, 3}},
     [SCE_GXM_TEXTURE_FORMAT_UBC4_1RRR] = {8, 4, OSK_TEX_UBC4, GL_COMPRESSED_R11_EAC, 0, 0, {0, 0, 0, 5}},
+    [SCE_GXM_TEXTURE_FORMAT_UBC4_R111] = {8, 4, OSK_TEX_UBC4, GL_COMPRESSED_R11_EAC, 0, 0, {5, 5, 5, 0}},
     [SCE_GXM_TEXTURE_FORMAT_UBC5_00GR] = {16, 4, OSK_TEX_UBC5, GL_COMPRESSED_RG11_EAC, 0, 0, {0, 1, 4, 4}},
     [SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR] = {4, 1, OSK_TEX_RGBA8, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, {0, 1, 2, 3}},
     [SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1BGR] = {4, 1, OSK_TEX_RGBA8, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, {0, 1, 2, 5}},
@@ -459,7 +460,7 @@ static struct { /* what GL is set to */
     GLuint tex[16], sampler[16];
     u32 active;
     float vp[6];
-    int scissor[4], scissor_on;
+    int scissor[4], scissor_on, slant;
     struct Fixed { u8 cull, two_sided, depth_func, depth_write, off, ref[2]; struct Side { u8 func, fail, zfail, pass, rmask, wmask; } st[2]; signed char bias, units; u8 pad; } fixed;
     int fixed_known;
     const void *blend;
@@ -485,7 +486,7 @@ struct SceGxmFragmentProgram {
     SceGxmFragmentProgram *next;
 };
 typedef struct Const { float v[4]; GLint loc; u16 off; u8 from; } Const; /* a constant of the fragment program (cg2essl.py, plain_constants) */
-typedef struct Link { u32 key; GLuint gl; u16 units, cubes; u8 ubs, made, nconst; Const *consts; u32 seen[3], turn; } Link;
+typedef struct Link { u32 key; GLuint gl; u16 units, cubes; u8 ubs, made, nconst, slant; Const *consts; u32 seen[3], turn; } Link;
 static u32 s_turn; /* scenes begun: within one, what is at an address stays */
 #define LINKS 8192u
 static Link s_link[LINKS];
@@ -504,6 +505,8 @@ static struct { /* what the renderer has asked for */
     int clip[5];
     struct Fixed fixed;
     int view_dirty;
+    int late; /* a shadow map's depth is yet to be cleared, of each piece that is asked for (depth_piece) */
+    float late_to;
 } C;
 
 static void image_drop(Image *m) {
@@ -578,6 +581,34 @@ static void aa_open(void) {
     p_rb_samples = (RbSamples)kes_gl_proc("glRenderbufferStorageMultisampleEXT");
     p_fb_samples = (FbSamples)kes_gl_proc("glFramebufferTexture2DMultisampleEXT");
     if (p_rb_samples && p_fb_samples) s_aa = want == 2 || want == 3 ? 2 : 4, s_smooth = 1, s_aa_auto = want == 1;
+}
+/* Mist, smoke and the like fade out before what stands behind them, as in the game: the depth drawn so far can be read. */
+static int s_soft;
+int kes_soft(void) { return s_soft; }
+static void soft_open(void) {
+    const char *e = (const char *)glGetString(GL_EXTENSIONS);
+    s_soft = kes_env("KES_SOFT", 1) && e && strstr(e, "GL_ARM_shader_framebuffer_fetch_depth_stencil");
+}
+/* What lies flat before the eye keeps its texture far out, as on a PC (the original's iMaxAnisotropy); a Vita's chip had no such filter.
+ * KES_ANISO: so many samples at most, 1 = off. KES_ANISO_FOR: 0 = the land, 1 = roads, floors, rocks and walls too.
+ * Not every chip has it (the RG34XX SP's Mali-G31): then the land's own programs take KES_LAND samples (kes_land in cg2essl.py). */
+#define KES_ANISOTROPY 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */
+static int s_aniso, s_aniso_for, s_land = 1;
+static void aniso_open(void) {
+    const char *e = (const char *)glGetString(GL_EXTENSIONS);
+    GLint most = 1;
+    s_aniso = kes_env("KES_ANISO", 4), s_aniso_for = kes_env("KES_ANISO_FOR", 1);
+    if (!e || !strstr(e, "GL_EXT_texture_filter_anisotropic")) s_aniso = 1;
+    else glGetIntegerv(0x84FF, &most);
+    if (s_aniso > most) s_aniso = most;
+    if (s_aniso < 1) s_aniso = 1;
+    s_land = s_aniso > 1 ? 1 : kes_env("KES_LAND", 2);
+    if (s_land < 1 || s_land > 8) s_land = 1;
+}
+static int slants(const char *f) { /* the pixel program's name */
+    if (s_aniso < 2) return 0;
+    if (!strncmp(f, "terrain", 7) || !strncmp(f, "lod", 3)) return 1;
+    return s_aniso_for && !strncmp(f, "lit", 3) && !strstr(f, "facegen") && !strstr(f, "tint") && !strstr(f, "eye");
 }
 static GLuint depth_for(u32 w, u32 h, int samples) {
     for (u32 i = 0; i < 16; i++) {
@@ -963,9 +994,10 @@ static Tex *tex_find(const SceGxmTexture *d) {
     return t;
 }
 
-static GLuint sampler_for(u32 w1) {
-    static GLuint s[64];
-    const u32 k = (w1 >> 16 & 31u) | (tw_mips(w1) > 1u ? 32u : 0u);
+static GLuint sampler_for(u32 w1, int slant) {
+    static GLuint s[128];
+    const int mips = tw_mips(w1) > 1u;
+    const u32 k = (w1 >> 16 & 31u) | (mips ? 32u : 0u) | (mips && slant ? 64u : 0u);
     if (!s[k]) {
         static int trilinear = -1;
         if (trilinear < 0) trilinear = kes_env("KES_TRILINEAR", 1);
@@ -976,6 +1008,7 @@ static GLuint sampler_for(u32 w1) {
         glSamplerParameteri(s[k], GL_TEXTURE_MAG_FILTER, k & 2u ? GL_LINEAR : GL_NEAREST);
         glSamplerParameteri(s[k], GL_TEXTURE_WRAP_S, k & 8u ? GL_CLAMP_TO_EDGE : GL_REPEAT);
         glSamplerParameteri(s[k], GL_TEXTURE_WRAP_T, k & 16u ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+        if (k & 64u) glSamplerParameteri(s[k], KES_ANISOTROPY, s_aniso);
     }
     return s[k];
 }
@@ -1084,6 +1117,10 @@ static char *fragment_text(const KesProgram *v, const KesProgram *f, char *head,
     static const char *const k_type[5] = {"", "float", "vec2", "vec3", "vec4"}, *const k_part[5] = {"", ".x", ".xy", ".xyz", ""};
     char *text = strdup(f->text);
     size_t at = (size_t)snprintf(head, cap, "#version 310 es\n#define KES_WPOS vec2(1.0)\n");
+    if (text && strstr(text, "KES_LAST_DEPTH"))
+        at += (size_t)snprintf(head + at, cap - at, "%s", s_soft ? "#extension GL_ARM_shader_framebuffer_fetch_depth_stencil : require\n#define KES_LAST_DEPTH gl_LastFragDepthARM\n"
+                                                                 : "#define KES_LAST_DEPTH 1.0\n");
+    if (text && strstr(text, "KES_LAND")) at += (size_t)snprintf(head + at, cap - at, "#define KES_LAND %d\n", s_land);
     for (const char *p = f->vary; text && *p;) {
         const char *c = strchr(p, ':');
         const size_t n = (size_t)(c - p);
@@ -1171,7 +1208,7 @@ static void program_save(GLuint p, u64 h) {
 
 static u64 program_hash(const KesProgram *v, const KesProgram *f) {
     static u64 s_driver; /* (the same from both threads) */
-    if (!s_driver) s_driver = hash_text(hash_text(0xCBF29CE484222325ull, (const char *)glGetString(GL_VERSION)), (const char *)glGetString(GL_RENDERER));
+    if (!s_driver) s_driver = hash_text(hash_text(0xCBF29CE484222325ull, (const char *)glGetString(GL_VERSION)), (const char *)glGetString(GL_RENDERER)) ^ (u64)(s_soft | s_land << 1) * 0x9E3779B97F4A7C15ull;
     return hash_text(hash_text(hash_text(s_driver, v->vary), v->text), f->text);
 }
 static GLuint program_build(const KesProgram *v, const KesProgram *f, u64 h) {
@@ -1205,7 +1242,7 @@ static void link_make(Link *l, int vi, int fi, int ahead) { /* ahead: only if it
     const u64 t0 = kes_time_us(), h = program_hash(v, f);
     l->gl = program_load(h);
     if (ahead && !l->gl) return;
-    l->made = 1;
+    l->made = 1, l->slant = (u8)slants(f->name);
     if (ahead) kes_st.ahead++;
     else if (l->gl) kes_st.loaded++;
     else l->gl = program_build(v, f, h), kes_st.compiled++;
@@ -1421,6 +1458,18 @@ static void scissor(int on, int x, int y, int w, int h) {
     }
 }
 
+/* The chip works on no more of a target than what is touched: people's shadows are small pieces of a large map. */
+static void depth_piece(void) {
+    if (!C.late || !C.img) return;
+    if (!C.clip[0]) C.late = 0;
+    glDepthMask(GL_TRUE), glStencilMask(0xFF);
+    glClearDepthf(C.late_to), glClearStencil(0);
+    if (C.clip[0]) scissor(1, C.ox + C.clip[1], C.oy + C.clip[2], C.clip[3] - C.clip[1] + 1, C.clip[4] - C.clip[2] + 1);
+    else scissor(C.w != C.img->w || C.h != C.img->h, C.ox, C.oy, C.w, C.h);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    G.fixed_known = 0, C.view_dirty = 1;
+}
+
 static void blit_sampler(void);
 static void scene_begin(const u32 *w) {
     SceGxmColorSurface s;
@@ -1463,7 +1512,12 @@ static void scene_begin(const u32 *w) {
     GLbitfield bits = 0;
     if (!f16 && !m->cleared) glClearColor(0, 0, 0, 0), bits |= GL_COLOR_BUFFER_BIT;
     m->cleared = 1;
-    if (has_depth) {
+    C.late = 0;
+    if (has_depth && f16) {
+        const GLenum a[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, a);
+        C.late = 1, C.late_to = depth;
+    } else if (has_depth) {
         if (!G.fixed_known || !G.fixed.depth_write) glDepthMask(GL_TRUE);
         glStencilMask(0xFF);
         glClearDepthf(depth), glClearStencil(0);
@@ -1605,6 +1659,7 @@ static void draw(const u32 *w) { /* indices, how many, instances, default buffer
     Link *l = C.link;
     if (!l->gl) { kes_st.skipped++; return; }
     if (G.prog != l->gl) glUseProgram(l->gl), G.prog = l->gl, kes_st.programs++;
+    if (G.slant != l->slant) G.slant = l->slant, C.tex_dirty |= 0xFFu;
     SceGxmVertexProgram *vp = C.vp;
     if (!vp->vao) vao_make(vp);
     if (G.vao != vp->vao) glBindVertexArray(vp->vao), G.vao = vp->vao;
@@ -1637,9 +1692,10 @@ static void draw(const u32 *w) { /* indices, how many, instances, default buffer
             G.tex[i] = gl;
             kes_st.texture_binds++;
         }
-        const GLuint s = sampler_for(d->w[1]);
+        const GLuint s = sampler_for(d->w[1], l->slant);
         if (G.sampler[i] != s) glBindSampler(i, s), G.sampler[i] = s;
     }
+    if (C.late && !C.clip[0]) depth_piece();
     fixed_apply();
     blend_apply(C.fp);
     if (C.view_dirty) {
@@ -1675,14 +1731,17 @@ static struct {
     u32 drawn;
 } T;
 #define TURN_US 1500u /* after a refresh: its time is known that well */
-static int s_fps;
-int kes_fps(void) {
+static int s_fps, s_fps_mode;
+int kes_fps_mode(void) { return s_fps_mode; }
+void kes_mode(int vblanks) { s_fps_mode = vblanks > 1 && !kes_env("KES_FPS", 0) ? 30 : 0; } /* the game's own setting: Visuals and Battery ask for half the pictures */
+int kes_fps_own(void) {
     if (!s_fps) {
         const int want = kes_env("KES_FPS", 40);
         s_fps = want >= 50 || want <= 0 ? 60 : want > 35 ? 40 : 30;
     }
     return s_fps;
 }
+int kes_fps(void) { return s_fps_mode ? s_fps_mode : kes_fps_own(); }
 
 /* ---- done with a frame: fences ------------------------------------------------------------------------------------------- */
 typedef struct Fence { EGLSyncKHR sync; volatile unsigned *at; u32 value; u64 ring; int shown; u64 put; } Fence;
@@ -2142,7 +2201,10 @@ static void play(const u32 *w, u32 op) {
     case OP_TEX: memcpy(&C.tex[w[0]], w + 1, sizeof(SceGxmTexture)), C.tex_dirty |= 1u << w[0]; break;
     case OP_STREAM: C.stream[w[0]] = w[1]; break;
     case OP_VIEWPORT: memcpy(C.view, w, sizeof C.view), C.view_dirty = 1; break;
-    case OP_CLIP: memcpy(C.clip, w, sizeof C.clip), C.view_dirty = 1; break;
+    case OP_CLIP:
+        memcpy(C.clip, w, sizeof C.clip), C.view_dirty = 1;
+        if (C.clip[0]) depth_piece();
+        break;
     case OP_STATE: memcpy(&C.fixed, w, sizeof C.fixed); break;
     case OP_WORLD: world_done(); break;
     default: break;
@@ -2173,7 +2235,9 @@ static void *kes_main(void *arg) {
         GLint formats = 0;
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
         if (formats < 1) unsetenv("KES_CACHE"), printf("kes: this driver gives no programs away, they are built each time\n");
-        aa_open();
+        aa_open(), soft_open(), aniso_open();
+        if (s_soft) printf("kes: mist fades before what is behind it\n");
+        if (s_aniso > 1 || s_land > 1) printf("kes: the land keeps its texture far out (%d samples, %s)\n", s_aniso > 1 ? s_aniso : s_land, s_aniso > 1 ? "the chip's" : "its programs'");
         if (s_aa) printf("kes: %d samples a pixel%s\n", s_aa, s_aa_auto ? " where there is time" : "");
         glEnable(GL_DITHER), glDisable(GL_DITHER);
         printf("kes: %s, %s\n", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));

@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 u32 kes_hook_range_alloc(GfxRange *r, u32 size, u32 align, u32 *offset);
 void kes_hook_range_free(GfxRange *r, u32 node);
@@ -18,6 +19,19 @@ const char *kes_detail(void) { /* what the engine leaves out to be in time (gfx_
 
 float kes_cull_px(void) { return g_gfx_extra.gov.cull_px; }
 float kes_cull_lod(void) { return g_gfx_extra.gov.lod_mult; }
+unsigned kes_shadow_res(void) {
+    static unsigned res;
+    if (!res) {
+        const int want = kes_env("KES_SHADOW", 1024);
+        res = want >= 2048 ? 2048u : want >= 1024 ? 1024u : 512u;
+    }
+    return res;
+}
+unsigned kes_shadow_gap(void) {
+    static int gap = -1;
+    if (gap < 0) gap = kes_env("KES_SHADOW_GAP", 0), gap = gap < 0 ? 0 : gap > 30 ? 30 : gap;
+    return gap ? (unsigned)gap : kes_cull_px() > 30.f ? 2u : 1u; /* every second picture where time is short */
+}
 float kes_shine_px(void) { const float px = 2.5f * kes_cull_px(); return px > 3.f ? px : 3.f; } /* 3: the engine's own limit */
 
 const char *kes_skinned(const char *vname) {

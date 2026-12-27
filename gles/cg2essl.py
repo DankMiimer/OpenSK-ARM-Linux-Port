@@ -51,6 +51,9 @@ mediump vec3 h_3(mediump vec4 v) { return v.xyz; }
 mediump vec4 h_4(mediump vec4 v) { return v; }
 mediump vec4 h_4(mediump float v) { return vec4(v); }
 vec3 cg_xxx(float v) { return vec3(v); }
+mediump float kes_fade(mediump float k) { if (k <= 0.0) return 1.0; highp float w = 1.0 / gl_FragCoord.w; return clamp((w * (1.0 - gl_FragCoord.z) / max(1.0 - KES_LAST_DEPTH, 1e-6) - w) * k, 0.0, 1.0) * clamp(w * 0.004 - 0.1, 0.0, 1.0); }
+mediump vec4 kes_land(sampler2D s, highp vec2 t, highp vec2 d, mediump float b) { if (KES_LAND < 3) return texture(s, t, b); mediump vec4 c = vec4(0.0); for (int i = 1; i < KES_LAND; i++) c += texture(s, t + d * (float(i) - 0.5 * float(KES_LAND)), b); return c / float(KES_LAND - 1); }
+mediump vec4 kes_lean(sampler2D s, highp vec2 t) { if (KES_LAND < 2) return texture(s, t); highp vec2 x = dFdx(t), y = dFdy(t); highp float p = dot(x, x), q = dot(y, y); return texture(s, t, -0.5 * log2(clamp(max(p, q) / max(min(p, q), 1e-14), 1.0, 4.0))); }
 """
 
 
@@ -443,9 +446,57 @@ class FakeRun:
 BONES = "KES_BONES=1"
 
 
+# the local map's picture has our size, and goes to the screen's edges (kes_screen.c)
+CHANGES = {"localmap_f.cg": [("float2(0.5 / 640.0, 0.5 / 368.0)", "0.5 / float2(textureSize(uFont, 0))"), (" * rim.x * rim.y", "")],
+           # snow on distant rock ends where the rock's own picture has its cracks and edges, and is not one flat colour
+           "lodsnowpx_f.cg": [("vSnowDir.yz) + vSnowDir.w)", "vSnowDir.yz) + vSnowDir.w + 0.7 - 4.0 * d.g)"),
+                              ("vSnow, w)", "vSnow * (0.8 + 0.5 * d.g), w)")]}
+
+
+def softened(path, text, defines):
+    """Skyrim fades mist out before what stands behind it and what it is about to pass through; upstream has no depth to do so.
+    kes_fade (PRELUDE) does, by what gfx_resource.c puts into the material (screen.py)"""
+    abi = open(os.path.join(os.path.dirname(path), "shader_abi.h"), encoding="utf-8").read()
+    row = re.search(r"#define\s+OSK_M_EXTRA1\s+(\d+)", abi)
+    head, main, body = text.rpartition("half4 main(")
+    if not main or not row:
+        raise SystemExit(path + ": another version of OpenSK-Vita?")
+    all_of_it = "OSK_OVER=1" in defines or path.endswith("_sum_f.cg")  # what is written is colour x alpha
+    kept = "c * kes_fade(k)" if all_of_it else "half4(c.rgb, c.a * kes_fade(k))"
+    body = re.sub(r"\breturn\s+([^;]+);", r"return kes_softened(\1, (half)uMat[%s].z);" % row[1], body)
+    return head + "half4 kes_softened(half4 c, half k) { return %s; }\n" % kept + main + body
+
+
+def slanted(path, text):
+    """The land lies flat before the eye, and one sample of its texture is a smear there. The original filters it along its slant
+    (iMaxAnisotropy); a Vita cannot, and neither can a Mali-G31. kes_land (PRELUDE) takes one sample from a sharper level, as fits the
+    slant, or KES_LAND - 1 of them along it (gxm_gles.c: KES_LAND is 1, nothing of this, where the chip has such a filter itself)"""
+    head, main, body = text.rpartition("half4 main(")
+    at = body.index("{") + 1
+    body, n = re.subn(r"tex2D\((uLayer\d|uDiffuse), vUV\)", r"kes_land(\1, vUV, kes_d, kes_b)", body)
+    if not main or not n:
+        raise SystemExit(path + ": another version of OpenSK-Vita?")
+    return head + main + body[:at] + """
+    float2 kes_x = ddx(vUV), kes_y = ddy(vUV);
+    float kes_p = dot(kes_x, kes_x), kes_q = dot(kes_y, kes_y);
+    float2 kes_d = (kes_p > kes_q ? kes_x : kes_y) / float(KES_LAND);
+    half kes_b = KES_LAND < 2 ? 0.0 : (half)(-0.5 * log2(clamp(max(kes_p, kes_q) / max(min(kes_p, kes_q), 1e-14), 1.0, KES_LAND < 4 ? 4.0 : float((KES_LAND - 1) * (KES_LAND - 1)))));
+""" + body[at:]
+
+
 def source(path, defines):
     """the program's text; with BONES its model matrix is that of the vertex's bones (skinned_effects)"""
     text = cpp.run(path, [os.path.dirname(path)], defines)
+    for old, new in CHANGES.get(os.path.basename(path), []):
+        if text.count(old) != 1:
+            raise SystemExit(path + ": another version of OpenSK-Vita?")
+        text = text.replace(old, new)
+    if re.fullmatch(r"effect2?_(?!at_).*f\.cg|effect2?_f\.cg", os.path.basename(path)):
+        text = softened(path, text, defines)
+    if re.fullmatch(r"terrain\d?(_nosh)?_f\.cg|lodmsn(_cut)?_f\.cg", os.path.basename(path)):
+        text = slanted(path, text)
+    if re.fullmatch(r"lit(nm)?_(?!.*(at_|facegen|tint|eye|veil)).*f\.cg", os.path.basename(path)): # paving, floors, walls: one sample, but a sharper one
+        text = text.replace("tex2D(uDiffuse, vUV)", "kes_lean(uDiffuse, vUV)")
     if BONES in defines:
         text, n = re.subn(r"uniform\s+float4\s+uModel\s*\[\s*3\s*\]", "float4 aBones, float4 aWeights", text)
         head, main, body = text.rpartition("void main(")

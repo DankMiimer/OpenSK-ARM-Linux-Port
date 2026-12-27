@@ -1,7 +1,10 @@
 #!/bin/bash
 # What this port wants besides upstream's converted data, from the same copy of the game. After upstream's converter, before osk-etc2.
-#   hud.osk, racemenu.osk    again, with the pictures of an Xbox controller's buttons, too
-#   worn.osk, worn_tex.osk   clothes and armor the converter leaves out: a head with such a helmet was not there at all
+#   hud.osk, racemenu.osk    again, with the pictures of an Xbox controller's buttons, too, and in twice as fine pixels: the port draws
+#                            them twice as large as a Vita, and they were made for a Vita's screen
+#   the menus' .oswf/.oswz   again, for the same reason: drawings and letters in 1.5 times as fine pixels (a pixel on a screen 720 wide)
+#   physics.osk              again, with loose things as big as they are drawn: Havok keeps a hull smaller than its body by the
+#                            thickness of its skin, which upstream leaves off, so what was touched sank into tables by up to 3.5 units
 #   pvs.osk                  what can be seen from where in the walled cities (upstream's own, which takes 1-2 hours there: here on the
 #                            processor's cores, 40-90 minutes). NO_PVS=1 leaves it out; the port runs without it, slower in cities.
 # UPSTREAM: the OpenSK-Vita checkout; HOST: the folder where its tools were built (it has tools/oskc/osk-hud)
@@ -23,14 +26,103 @@ put() { # into the data, with its size in the list the engine checks
     echo "$1: $size bytes"
 }
 
-python3 - "$osk/tools/oskc/main_hud.cpp" "$w/main_hud.cpp" <<'E'
+python3 - "$osk/tools/oskc/main_hud.cpp" "$w/main_hud.cpp" "$osk/tools/oskc/swf_pak.inc" "$w/swf_pak.inc" <<'E'
 import sys
-t = open(sys.argv[1], encoding="utf-8").read()
-for a, b in ((' if (n.rfind("PS3_", 0) != 0) continue;', ' if (n.rfind("PS3_", 0) != 0 && n.rfind("360_", 0) != 0) continue;'),
-             ('"PS3_LB", "PS3_RB"}) rm_button', '"PS3_LB", "PS3_RB", "360_X", "360_B", "360_A", "360_LT", "360_RT"}) rm_button')):
-    assert t.count(a) == 1, "another version of OpenSK-Vita?"
-    t = t.replace(a, b)
-open(sys.argv[2], "w", encoding="utf-8").write(t)
+def change(old, new, changes):
+    t = open(old, encoding="utf-8").read()
+    for a, b in changes:
+        assert t.count(a) == 1, "another version of OpenSK-Vita? " + a
+        t = t.replace(a, b)
+    open(new, "w", encoding="utf-8").write(t)
+change(sys.argv[1], sys.argv[2], ((' if (n.rfind("PS3_", 0) != 0) continue;', ' if (n.rfind("PS3_", 0) != 0 && n.rfind("360_", 0) != 0) continue;'),
+             ('"PS3_LB", "PS3_RB"}) rm_button', '"PS3_LB", "PS3_RB", "360_X", "360_B", "360_A", "360_LT", "360_RT"}) rm_button'),
+    # every picture once more, twice as fine and of exactly the same piece (Img::hi); the file has the old sizes everywhere, and four times the pixels
+    ("    bool a8 = false;\n};\n", "    bool a8 = false;\n    std::vector<u8> hi;\n};\n"),
+    ("    out.w = x1 - x0 + 1;\n    out.h = y1 - y0 + 1;\n", '''    out.w = x1 - x0 + 1;
+    out.h = y1 - y0 + 1;
+    {
+        SwfCanvas fine;
+        fine.init(W * 2, H * 2);
+        SwfMatrix two;
+        two.a = two.d = 2.f;
+        swf_draw(fine, mv, id, two.mul(sm.mul(world)), cx, ui, o2);
+        out.hi.assign((size_t)out.w * out.h * 16, 0);
+        for (int y = 0; y < out.h * 2; y++)
+            for (int x = 0; x < out.w * 2; x++) {
+                const float *p = &fine.px[((size_t)(y + y0 * 2) * W * 2 + (x + x0 * 2)) * 4];
+                u8 *o = &out.hi[((size_t)y * out.w * 2 + x) * 4];
+                for (int c = 0; c < 3; c++) o[c] = (u8)std::min(255.f, p[3] > 0 ? p[c] / p[3] * 255.f + 0.5f : 0.f);
+                o[3] = (u8)std::min(255.f, p[3] * 255.f + 0.5f);
+            }
+    }
+'''),
+    ("    for (size_t i = 0; i < cov.size(); i++) bm.px[i] = (u8)std::lround(std::min(1.f, cov[i]) * 255.f);\n", '''    for (size_t i = 0; i < cov.size(); i++) bm.px[i] = (u8)std::lround(std::min(1.f, cov[i]) * 255.f);
+    m.a = m.d = 2.f * k, m.tx *= 2.f, m.ty *= 2.f;
+    swf_raster_glyph(g, m, bm.w * 2, bm.h * 2, cov, 8);
+    bm.hi.resize(cov.size());
+    for (size_t i = 0; i < cov.size(); i++) bm.hi[i] = (u8)std::lround(std::min(1.f, cov[i]) * 255.f);
+'''),
+    ("        sp.push_back(std::move(p));\n    }\n    // Fonts used by the HUD texts", '''        p.img.hi.assign((size_t)w * h * 16, 0); // (a button's picture)
+        for (int y = 0; y < h * 2; y++)
+            for (int x = 0; x < w * 2; x++) {
+                const float u = std::max(0.f, std::min(bm->w - 1.f, (x + 0.5f) * bm->w / (w * 2) - 0.5f)), v = std::max(0.f, std::min(bm->h - 1.f, (y + 0.5f) * bm->h / (h * 2) - 0.5f));
+                const u32 a = (u32)u, b = (u32)v;
+                float acc[4] = {0, 0, 0, 0};
+                for (u32 k = 0; k < 4; k++) {
+                    const float part = (k & 1 ? u - a : 1.f - (u - a)) * (k & 2 ? v - b : 1.f - (v - b));
+                    const u8 *s = &bm->rgba[((size_t)std::min(b + (k >> 1), (u32)bm->h - 1) * bm->w + std::min(a + (k & 1), (u32)bm->w - 1)) * 4];
+                    for (int c = 0; c < 3; c++) acc[c] += part * s[3] * s[c];
+                    acc[3] += part * s[3];
+                }
+                u8 *o = &p.img.hi[((size_t)y * w * 2 + x) * 4];
+                for (int c = 0; c < 3; c++) o[c] = (u8)(acc[3] > 0 ? acc[c] / acc[3] : 0);
+                o[3] = (u8)std::lround(acc[3]);
+            }
+        sp.push_back(std::move(p));
+    }
+    // Fonts used by the HUD texts'''),
+    ("// Packs sprites (image 0, RGBA art atlas) and fonts (image 1, A8 glyph atlas) into one OSKU file.\n", '''// `im` twice as fine into the atlas `to` (2 W wide), its corner at (x, y) of the coarse one; what has no finer picture is stretched
+static void put_fine(std::vector<u8> &to, int W, int x, int y, const Img &im, int bpp) {
+    for (int j = 0; j < im.h * 2; j++)
+        for (int i = 0; i < im.w * 2; i++) {
+            u8 *d = &to[((size_t)(y * 2 + j) * W * 2 + x * 2 + i) * bpp];
+            if (im.hi.size() == (size_t)im.w * im.h * 4 * bpp) {
+                memcpy(d, &im.hi[((size_t)j * im.w * 2 + i) * bpp], bpp);
+                continue;
+            }
+            const float u = std::max(0.f, std::min(im.w - 1.f, i * 0.5f - 0.25f)), v = std::max(0.f, std::min(im.h - 1.f, j * 0.5f - 0.25f));
+            const int a = (int)u, b = (int)v, a1 = std::min(a + 1, im.w - 1), b1 = std::min(b + 1, im.h - 1);
+            const float fu = u - a, fv = v - b;
+            for (int c = 0; c < bpp; c++) {
+                auto t = [&](int s, int r) { return (float)im.px[((size_t)r * im.w + s) * bpp + c]; };
+                d[c] = (u8)std::lround((t(a, b) * (1 - fu) + t(a1, b) * fu) * (1 - fv) + (t(a, b1) * (1 - fu) + t(a1, b1) * fu) * fv);
+            }
+        }
+}
+
+// Packs sprites (image 0, RGBA art atlas) and fonts (image 1, A8 glyph atlas) into one OSKU file.
+'''),
+    ("    const int GW = 512;\n", '''    art.assign((size_t)AW * AH * 16, 0);
+    for (size_t i = 0; i < sp.size(); i++)
+        if (sp[i].img.w) put_fine(art, AW, at[i].first, at[i].second, sp[i].img, 4);
+    const int GW = 512;
+'''),
+    ("    std::vector<u8> gat((size_t)GW * GH, 0);\n", "    std::vector<u8> gat((size_t)GW * GH * 4, 0);\n"),
+    ("            for (int y = 0; y < b.h; y++) memcpy(&gat[(size_t)(og.v + y) * GW + og.u], &b.px[(size_t)y * b.w], b.w);\n",
+     "            if (b.w) put_fine(gat, GW, og.u, og.v, b, 1);\n"),
+))
+change(sys.argv[3], sys.argv[4], (
+    ("    std::vector<std::set<int>> font_sizes;\n", "    std::vector<std::set<int>> font_sizes;\n    float dense = 1.f; // pixels made for each of a Vita's\n"),
+    ("float sx = std::min(2.f, c.sx > 0 ? c.sx : 0.75f), sy = std::min(2.f, c.sy > 0 ? c.sy : 0.75f);",
+     "float sx = dense * std::min(2.f, c.sx > 0 ? c.sx : 0.75f), sy = dense * std::min(2.f, c.sy > 0 ? c.sy : 0.75f);"),
+    ("            font_sizes[fi].insert((int)std::lround(t.height / 20.f * (c.sy > 0 ? c.sy : 0.75f)));\n",
+     "            font_sizes[fi].insert((int)std::lround(t.height / 20.f * (c.sy > 0 ? c.sy : 0.75f) * dense));\n"),
+    ("        font_sizes[f].insert((int)std::lround(t.height / 20.f * (c.sy > 0 ? c.sy : 0.75f)));\n        Words w;\n",
+     "        font_sizes[f].insert((int)std::lround(t.height / 20.f * (c.sy > 0 ? c.sy : 0.75f) * dense));\n        Words w;\n"),
+    ("sz.push_back(std::min(s, 64));\n            if (sz.empty()) sz.push_back(18);\n",
+     "sz.push_back(std::min(s, dense > 1.f ? 96 : 64));\n            if (sz.empty()) sz.push_back((int)(18 * dense));\n"),
+    ("    SwfPak p(ui);\n", "    SwfPak p(ui);\n    if (!strstr(movie, \"book\") && !strstr(movie, \"titles\")) p.dense = 1.5f; // (those are shown as large as they were)\n"),
+))
 E
 g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" "$w/main_hud.cpp" \
     "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-hud"
@@ -38,15 +130,90 @@ g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/to
 "$w/osk-hud" bake-racemenu "$game" "$w/racemenu.osk" > /dev/null
 put hud.osk
 put racemenu.osk
+python3 - "$osk/scripts" "$t" "$game" > "$w/movies.txt" <<'E'
+import subprocess, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from convert_all import UI_MOVIES
+have = {l.split()[-1].lower() for l in subprocess.run([sys.argv[2] + "/osk-bsa", "list", "--prefix", "interface/", sys.argv[3] + "/Skyrim - Interface.bsa",
+        sys.argv[3] + "/Update.bsa"], check=True, capture_output=True, text=True).stdout.splitlines() if l.split()}
+for m in UI_MOVIES:
+    if "book" not in m and m != "titles":
+        print(m, next(c for c in (m + ".swf", "exported/" + m + ".gfx", m + ".gfx", "exported/" + m + ".swf") if "interface/" + c in have))
+E
+mkdir "$w/menus"
+while read -r m file; do "$w/osk-hud" swf "$game" "$file" "$w/menus/$m.oswf" --lang English < /dev/null > "$w/$m.log"; done < "$w/movies.txt"
+"$t/osk-oswz" "$w/menus" "$w"/menus/*.oswf > /dev/null
+mv "$w"/menus/* "$w/"
+while read -r m file; do put "$m.oswf"; put "$m.oswz"; done < "$w/movies.txt"
 
-rm -f "$data/worn.osk" "$data/worn_tex.osk"
-python3 "$here/worn.py" "$game" "$data" > "$w/want.txt"
-"$t/osk-bsa" list "$game/Skyrim - Meshes.bsa" | awk '{$1="";$2="";sub(/^ +/,"");print}' | LC_ALL=C sort > "$w/there.txt"
-LC_ALL=C comm -12 <(LC_ALL=C sort "$w/want.txt") "$w/there.txt" > "$w/list.txt"
-"$t/osk-skin" --outdir "$w" --data "$game" --list "$w/list.txt" --anims "$data/anims.osk" --out "$w/worn.osk" --report "$w/worn_report" --threads "$n"
-"$t/osk-tex" --outdir "$w" --data "$game" --list "$w/actors_textures_referenced.txt" --cap hero=512 --out "$w/worn_tex.osk" --report "$w/tex_report" --threads "$n"
-put worn.osk
-put worn_tex.osk
+python3 - "$osk/tools/oskc/collision.cpp" "$w/collision.cpp" <<'E'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+for a, b in (("            skin_ = std::max(skin_, r.f32_() * kHavokScale);\n            r.skip(8);\n            Vec3 h = rv3(r);\n",
+              "            const f32 skin = r.f32_();\n            skin_ = std::max(skin_, skin * kHavokScale);\n            r.skip(8);\n            Vec3 h = rv3(r);\n"
+              "            if (opt_.only_dynamic) h.x += skin, h.y += skin, h.z += skin;\n"),
+             ("            skin_ = std::max(skin_, r.f32_() * kHavokScale);\n            r.skip(24);\n",
+              "            const f32 skin = r.f32_();\n            skin_ = std::max(skin_, skin * kHavokScale);\n            r.skip(24);\n"),
+             ("            convex(vs, pl, m, mat);\n", "            const std::vector<Vec3> as_is = vs;\n            const size_t had = out_.part.size();\n            if (opt_.only_dynamic) grow(vs, pl, skin);\n"
+              "            convex(vs, pl, m, mat);\n            if (opt_.only_dynamic && out_.part.size() == had) convex(as_is, pl, m, mat);\n"),
+             ("    void shape_(s32 b, const M34 &m, int depth) {\n", """    // The faces in the file are the body's, its corners lie inside them by the skin r: out to the faces that meet there (least squares).
+    // Where faces meet back to back (a plate, a blade) one corner becomes two.
+    static void grow(std::vector<Vec3> &vs, const std::vector<std::array<f32, 4>> &pl, f32 r) {
+        if (!(r > 0.f)) return;
+        std::vector<Vec3> out;
+        auto dot = [](const std::array<f32, 4> &a, const std::array<f32, 4> &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        for (const Vec3 &v : vs) {
+            std::vector<std::array<f32, 4>> at;
+            for (const auto &p : pl) {
+                const f32 in = -(p[0] * v.x + p[1] * v.y + p[2] * v.z + p[3]);
+                if (in >= 0.f && in <= r * 1.1f) at.push_back({p[0], p[1], p[2], in});
+            }
+            size_t s0 = 0, s1 = 0;
+            for (size_t i = 0; i < at.size(); i++)
+                for (size_t j = i + 1; j < at.size(); j++)
+                    if (dot(at[i], at[j]) < -0.7f && (s1 == s0 || dot(at[i], at[j]) < dot(at[s0], at[s1]))) s0 = i, s1 = j;
+            for (int side = 0; side < (s1 != s0 ? 2 : 1); side++) {
+                double A[3][4] = {{1e-3, 0, 0, 0}, {0, 1e-3, 0, 0}, {0, 0, 1e-3, 0}}, d[3];
+                for (const auto &p : at) {
+                    if (s1 != s0 && dot(p, at[side ? s1 : s0]) < -0.5f) continue;
+                    for (int i = 0; i < 3; i++) {
+                        for (int j = 0; j < 3; j++) A[i][j] += (double)p[i] * p[j];
+                        A[i][3] += (double)p[i] * p[3];
+                    }
+                }
+                for (int c = 0; c < 3; c++) // (symmetric and positive: no pivoting needed)
+                    for (int i = c + 1; i < 3; i++) {
+                        const double f = A[i][c] / A[c][c];
+                        for (int j = c; j < 4; j++) A[i][j] -= f * A[c][j];
+                    }
+                for (int i = 2; i >= 0; i--) {
+                    d[i] = A[i][3];
+                    for (int j = i + 1; j < 3; j++) d[i] -= A[i][j] * d[j];
+                    d[i] /= A[i][i];
+                }
+                const double l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), k = l > 2.0 * r ? 2.0 * r / l : 1.0;
+                out.push_back(v3(v.x + (f32)(d[0] * k), v.y + (f32)(d[1] * k), v.z + (f32)(d[2] * k)));
+            }
+        }
+        vs = out;
+    }
+
+    void shape_(s32 b, const M34 &m, int depth) {
+""")):
+    assert t.count(a) == 1, "another version of OpenSK-Vita?"
+    t = t.replace(a, b)
+open(sys.argv[2], "w", encoding="utf-8").write(t)
+E
+g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" \
+    "$osk/tools/oskc/main_physics.cpp" "$w/collision.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-physics"
+"$t/osk-uirec" --lang English --data "$game" --out "$w/ui.osk" --models "$w/items.txt" > /dev/null # (what can be carried; the texts are not used)
+lists=(--list "$w/items.txt")
+for l in meshes_needed worlds_meshes_needed interiors_meshes_needed; do [[ -f "$data/$l.txt" ]] && lists+=(--list "$data/$l.txt"); done
+"$w/osk-physics" --data "$game" "${lists[@]}" --out "$w/physics.osk" --threads "$n" > /dev/null
+put physics.osk
+
+rm -f "$data/worn.osk" "$data/worn_tex.osk" # what this script made before upstream 1.2.0 had its wardrobe.osk
 
 if [[ -z "${NO_PVS:-}" && ! -s "$data/pvs.osk" ]]; then
     merge=()
