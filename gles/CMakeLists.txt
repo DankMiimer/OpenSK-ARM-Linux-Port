@@ -46,7 +46,7 @@ foreach(f ${shaped})
   endforeach()
 endforeach()
 add_custom_command(OUTPUT ${shaped_to} COMMAND Python3::Interpreter ${H}/screen.py --engine ${E} --out ${gen}
-  DEPENDS ${H}/screen.py ${shaped_from} VERBATIM)
+  DEPENDS ${H}/screen.py ${H}/adopted.py ${shaped_from} VERBATIM)
 
 add_executable(opensk ${src} ${renderer} ${plain} ${gen}/kes_programs.c ${E}/gfx/gxmcheck/gxc_programs.c
   gxm_gles.c kes_gl.c kes_kernel.c kes_hooks.c kes_input.c kes_audio.c kes_compat.c kes_screen.c kes_creator.c kes_pad.c
@@ -55,7 +55,7 @@ add_dependencies(opensk build_id)
 target_include_directories(opensk PRIVATE ${gen} ${E} ${OSK}/shared/include ${E}/gfx/gxmcheck ${H} ${E}/quest ${OSK}/third_party) # the changed copies first
 target_include_directories(opensk SYSTEM PRIVATE ${H}/include ${SYS}/include)
 target_compile_definitions(opensk PRIVATE _GNU_SOURCE=1 OSK_VITA=1)
-target_compile_options(opensk PRIVATE -O3 -g1 -fno-strict-aliasing -fno-math-errno -ffunction-sections -fdata-sections -Wall -Wno-unused -Wno-missing-braces -include ${H}/kes_glibc.h)
+target_compile_options(opensk PRIVATE -O3 -g1 -fno-strict-aliasing -fno-math-errno -ffunction-sections -fdata-sections -Wall -Werror=implicit-function-declaration -Wno-unused -Wno-missing-braces -include ${H}/kes_glibc.h)
 set_property(SOURCE ${src} APPEND PROPERTY COMPILE_OPTIONS -include ${H}/kes_vita.h)
 set_property(SOURCE ${renderer} APPEND PROPERTY COMPILE_OPTIONS -include ${H}/kes_hooks.h)
 foreach(from ${E} ${gen}) # the engine's own files or the changed copies
