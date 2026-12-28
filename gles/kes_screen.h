@@ -4,6 +4,7 @@
 #define KES_SCREEN_H
 #include <stddef.h>
 #include "kes_pad.h"
+#include "kes_quality.h"
 
 int kes_size_take(unsigned w, unsigned h); /* res= of quality.txt: 1 if it is a size of our own, which it is from then on */
 int kes_size_is(unsigned w, unsigned h);

@@ -40,7 +40,7 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 - `gles/kes_creator.c`: the character creator, larger.
 - `gles/kes_hooks.c`: two things the engine does for the Vita's chip. That one shades only what is seen in the end, so solid things came sorted by material; a Mali shades whatever is nearest so far, so they now come in three bands of distance, near ones first, which makes the slowest places 3 to 18 % faster on an RG34XX SP. And the engine leaves out small distant things when there is no time for them: it now counts the pictures the screen had to go without, where it used to take nearly every picture for late, so places with time to spare show everything.
 - `gles/kes_talk.c`: townspeople talk with each other, as in the original: the merchants of Whiterun, the guests of an inn, a child and a dog. The engine can play the game's 800 such talks, but nothing told it that two people had met. How often they do is the game's own (`KES_TALK` in `opensk/settings.sh`): about one talk in two minutes on Whiterun's market.
-- `gles/kes_vsync.c`, `kes_smooth.c`: the pace of 40 pictures a second, smooth edges (four samples a pixel) wherever there is time for them, and the size at which the world is drawn.
+- `gles/kes_vsync.c`, `kes_smooth.c`: the pace of 40 pictures a second, smooth edges (four samples a pixel) wherever there is time for them, and the size at which the world is drawn. `kes_quality.c`: the slider for the picture's quality and the limit of its number.
 - `gles/kes_pad.c`: Xbox buttons, in play, in the menus and on the pictures of buttons; PlayStation's as a choice.
 - `gles/kes_*.c`: screen, buttons, sound and the few system calls the program uses, through SDL2. EGL and OpenGL ES are looked up when the program starts, and only old names of glibc are used, so that one file fits every system.
 - `gles/include/psp2/`: declarations of just those calls, written for this project. No Vita SDK is needed.
@@ -49,7 +49,7 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 
 ## Speed
 
-It runs at 40 fps, a pace that these chips can hold, where 60 only came and went. `KES_FPS` in `opensk/settings.sh` sets 30 or 60 instead. Between two refreshes of a 60 Hz screen there is no room for a 40th of a second, so a picture stays for one refresh, the next for two, always in turn.
+It runs at 40 fps, a pace that these chips can hold, where 60 only came and went. Journal, System, Settings, Display, "Frame Rate Limit" sets 30, 60 or none instead. Between two refreshes of a 60 Hz screen there is no room for a 40th of a second, so a picture stays for one refresh, the next for two, always in turn.
 
 On the RG34XX SP, walking in 48 saved games from all over the map: 38.8 fps on average with the loading screens, 38 to 39.7 in each place but one, which has 37.5 (its screen has 59.6 Hz, so 39.7 is the most there can be). The lowest three seconds of all were at 32. Upstream's benchmark routes, the worse of two runs each:
 
@@ -65,7 +65,7 @@ What it does to stay there: tiny things in the distance are left out, the world 
 
 Walking in eight of those saved games, at 640 × 480, with the version before: 39.1 fps on average on the RG DS, the lowest two or three seconds 35; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 40 on the RG DS and the RG34XX SP.
 
-The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. Those of most places are built ahead in the background, once, at the first start: that takes two and a half minutes on the RG34XX SP, under one on the RG DS and four or five on the R36S. Until then a new installation stutters; waiting on the title screen helps. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
+The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. So the first start builds those of most places before the game begins, behind a bar that shows how far it is: a minute and three quarters on the RG34XX SP. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
 
 ## What was tried
 
@@ -137,7 +137,15 @@ Without L3 and R3, D-pad down sneaks and left changes the view. With one stick, 
 
 What you lift stays in the hand: hold A until it is up, let go, and press A again to put it down.
 
-Journal, System, Settings, Display, "Graphics Mode": Performance is what this page describes. Visuals sees much farther, at 30 fps at most. Battery holds an even 30.
+Journal, System, Settings, Display:
+
+| | |
+|---|---|
+| Graphics Quality | the middle is what this page describes. To the left the world is drawn smaller and less far; to the right farther and finer, and there is no longer the time for 40 fps: 35 on average at the far end on the RG34XX SP, 27 to 38 in twelve places. At the other end it is 48 with the limit at 60. The shadows' sharpness follows from the next start on |
+| Frame Rate Limit | Automatic is 40, and 30 where the handheld cannot come near that. 30, 40, 60, or Unlimited: each picture is shown as soon as it is done |
+| Show Frame Rate | pictures a second, in the corner |
+
+They are kept in `opensk/data/graphics.txt`. The highest qualities need more graphics memory, so the engine's second pool has 128 MB instead of 96 where the handheld has more than 1.4 GB; elsewhere the world gets less of the 96, or there would be no room left for the menus.
 
 If A and B, X and Y are the wrong way round: Journal, System, Settings, Gameplay, "Swap A/B and X/Y".
 

@@ -22,6 +22,7 @@ int kes_gl_hz(void); /* refreshes a second, 0: unknown */
 void kes_gl_swap(void);
 int kes_gl_on_screen(void);
 const char *kes_detail(void);
+const char *kes_room(void);
 
 /* gxm_gles.c */
 void kes_reset(void);
@@ -43,7 +44,9 @@ typedef struct KesStats {
     u32 gpu_us; /* the graphics chip at work, from fence to fence */
 } KesStats;
 typedef struct KesLook { int smooth, size, less, hold, fps; } KesLook; /* smooth edges, the world's size in percent, leave more out, leave nothing less out, another pace (0: this one) */
-int kes_size(u32 i); /* the sizes it chooses from, then 0 */
+int kes_size(u32 i); /* the sizes it may choose from now, then 0 */
+int kes_cull_all(void); /* kes_hooks.c */
+void kes_gl_wait(int on); /* for the screen, when a picture goes up */
 KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes); /* kes_smooth.c: what there is time for; the last two: what it may decide */
 extern KesStats kes_st; /* since the last kes_stats_take */
 KesStats kes_stats_take(void);

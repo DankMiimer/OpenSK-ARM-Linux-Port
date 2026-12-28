@@ -30,3 +30,4 @@
 !tools/build_etc2.sh
 !tools/extras.sh
 !tools/package.sh
+!tools/first_words.py

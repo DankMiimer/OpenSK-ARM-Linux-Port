@@ -497,6 +497,11 @@ def source(path, defines):
         text = slanted(path, text)
     if re.fullmatch(r"lit(nm)?_(?!.*(at_|facegen|tint|eye|veil)).*f\.cg", os.path.basename(path)): # paving, floors, walls: one sample, but a sharper one
         text = text.replace("tex2D(uDiffuse, vUV)", "kes_lean(uDiffuse, vUV)")
+    if os.path.basename(path).startswith("lit_decal_at_"): # paving, straw, dirt laid over the ground: blended, but there or not there, in steps
+        text, n = re.subn(r"\ba = \(a > (\(half\)uMat\[[^]]+\]\.x)\) \? \(half\)1\.0 : \(half\)0\.0;",
+                          r"float kes_a = a; a = (half)saturate((kes_a - \1) / max(abs(ddx(kes_a)) + abs(ddy(kes_a)), 0.004) + 0.5);", text)
+        if n != 1:
+            raise SystemExit(path + ": another version of OpenSK-Vita?")
     if BONES in defines:
         text, n = re.subn(r"uniform\s+float4\s+uModel\s*\[\s*3\s*\]", "float4 aBones, float4 aWeights", text)
         head, main, body = text.rpartition("void main(")

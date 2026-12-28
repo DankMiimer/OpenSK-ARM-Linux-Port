@@ -44,3 +44,155 @@ static void kes_strike(const BRig *r, OskAnimPose *legs, OskAnimPose *act, f32 w
         if (r->thigh[i] >= 0 && r->skel.parent[r->thigh[i]] == r->hips) kes_q_set(legs, r->thigh[i], hips, thigh[i], 0.f);
     for (int i = 0; i < 3; i++) kes_q_set(act, r->spines[i], i ? back[i - 1] : par, back[i], (share[i] - 1.f) * turn);
 }
+
+/* Jumping, falling and landing as Skyrim's own graph has them (0_master.hkx, RootBehaviorGraph): who stands jumps with
+ * MT_Jump, who goes somewhere with MT_JumpFast and its two sideways fellows; the fall takes over from each clip's own JumpFall
+ * event, within half a second; the landing is there within a tenth, and from its end on (JumpLandEnd) it melts into what the
+ * legs do. The engine had the standing jump for all, played on into the landing at its own end while still in the air, and then
+ * held the crouch of the landing for a third of a second, gliding on at full speed; it did so for every bump on the way too. */
+enum { KA_JUMP = 0, KA_JUMP_R, KA_JUMP_L, KA_FALL_R, KA_FALL_L, KA_LAND_R, KA_LAND_L,
+       KA_TURN, KA_CLIPS = KA_TURN + 12 }; /* turning on the spot: weapon away, one hand, two, a bow, magic, sneaking; right and left */
+static struct {
+    OskAnimClip clip[KA_CLIPS];
+    void *mem[KA_CLIPS];
+    f32 top, x, y; /* the highest he was since he left the ground, and the way he goes */
+    u8 jumped, fast, land;
+    f32 yaw, last, rate, turn_w, turn_t; /* the way his body faces; how fast he turns on the spot, and the steps he takes for it */
+    u8 turn, set, on;
+} KA;
+static void kes_air_free(void) {
+    for (int i = 0; i < KA_CLIPS; i++) free(KA.mem[i]);
+    memset(&KA, 0, sizeof KA);
+}
+static void kes_air_load(void) {
+    static const char *const name[KA_CLIPS] = {"mt_jumpfast", "mt_jumpfastright", "mt_jumpfastleft", "mt_jumpfallright", "mt_jumpfallleft",
+                                               "mt_jumplandright", "mt_jumplandleft", "mt_turnright180", "mt_turnleft180",
+                                               "1hm_turnright180", "1hm_turnleft180", "2hm_turnright180", "2hm_turnleft180",
+                                               "bow_turnright180", "bow_turnleft180", "mag_turnright180", "mag_turnleft180",
+                                               "sneak_turnright180", "sneak_turnleft180"};
+    kes_air_free();
+    u32 n = 0;
+    for (int i = 0; B.r3.ok && i < KA_CLIPS; i++) {
+        char path[160];
+        u32 size = 0;
+        snprintf(path, sizeof path, "%s%s.hkx", kDir3, name[i]);
+        void *p = load_payload(osk_path_key(path), &size);
+        if (!p) continue;
+        if (osk_anim_clip_bind(&KA.clip[i], p, size) != OSK_OK || !osk_anim_clip_matches(&KA.clip[i], &B.r3.base, &B.r3.base)) {
+            B.tracked -= size;
+            free(p);
+            continue;
+        }
+        KA.mem[i] = p;
+        n++;
+    }
+    OSK_LOGI("body: %u/%d clips of running jumps and of turning", n, KA_CLIPS);
+}
+static f32 kes_ease(f32 t) { return t <= 0.f ? 0.f : t >= 1.f ? 1.f : t * t * (3.f - 2.f * t); }
+/* Returns 1 while he counts as on the ground. */
+static int kes_air_step(const OskBodyFrame *f, f32 dt) {
+    if (f->jumped) KA.jumped = 1, KA.top = f->pos[2], KA.fast = f->speed > 5.f, B.t_air = 0.f;
+    int ground = 1;
+    if (f->grounded || f->swimming) {
+        /* a drop he could have stepped down is no landing */
+        if (!B.was_grounded && !f->swimming && (KA.jumped || KA.top - f->pos[2] > 40.f)) KA.land = 1, B.t_land = 0.f;
+        if (f->swimming) KA.land = 0;
+        KA.jumped = 0, KA.top = f->pos[2], B.air_grace = 0.f;
+    } else {
+        if (f->pos[2] > KA.top) KA.top = f->pos[2];
+        if (!KA.jumped && B.was_grounded) B.t_air = 1e3f, KA.fast = f->speed > 5.f; /* off a ledge: at once the fall */
+        B.air_grace += dt, B.t_air += dt;
+        ground = !KA.jumped && B.air_grace < 0.4f && KA.top - f->pos[2] < 24.f;
+        if (!ground) KA.land = 0;
+    }
+    if (f->speed > 5.f) {
+        const f32 k = ground ? 1.f : fminf(dt * 5.f, 1.f);
+        KA.x += (sinf(f->move_dir) - KA.x) * k, KA.y += (cosf(f->move_dir) - KA.y) * k;
+    }
+    B.t_land += dt;
+    B.land_w = KA.land ? fminf(B.t_land / 0.1f, 1.f) * (1.f - kes_ease((B.t_land - 0.0667f) / 0.6f)) : 0.f;
+    if (B.land_w <= 0.f && B.t_land > 0.1f) KA.land = 0;
+    return ground;
+}
+/* A clip and its sideways fellow, by the way he goes: ahead and back share one (JumpFastDirectionalBlend and the like). */
+static void kes_air_clip(const BRig *r, const OskAnimClip *ahead, int right, int left, f32 t, int loop, OskAnimPose *out, OskAnimPose *tmp) {
+    osk_anim_pose_bind(&r->skel, out);
+    osk_anim_sample(ahead, osk_anim_time(ahead, t, loop), out);
+    const int s = KA.x > 0.f ? right : left;
+    if (r == &B.r3 && KA.fast && KA.mem[s]) {
+        const f32 w = fabsf(atan2f(KA.x, fabsf(KA.y))) * (2.f / 3.14159265f);
+        if (w > 0.02f) {
+            osk_anim_pose_bind(&r->skel, tmp);
+            osk_anim_sample(&KA.clip[s], osk_anim_time(&KA.clip[s], t, loop), tmp);
+            osk_anim_blend(out, out, tmp, w, r->skel.bone_count);
+        }
+    }
+    if (r->tail0 >= 0) osk_tails_sample(ahead, osk_anim_time(ahead, t, loop), B.t_idle, out);
+}
+static void kes_turn_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a);
+static void kes_air_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a, OskAnimPose *b, OskAnimPose *tmp) {
+    const u32 n = r->skel.bone_count;
+    kes_turn_pose(r, to, a);
+    if (B.air_w > 0.f && (r->have[CL_JUMP] || r->have[CL_FALL])) {
+        const int fast = r == &B.r3 && KA.fast && KA.mem[KA_JUMP];
+        const f32 at = fast ? 0.3167f : 0.8333f; /* JumpFall, JumpFallDirectional */
+        f32 w = !r->have[CL_FALL] ? 0.f : !fast && !r->have[CL_JUMP] ? 1.f : kes_ease((B.t_air - at) * 2.f);
+        if (w < 1.f) {
+            if (fast) kes_air_clip(r, &KA.clip[KA_JUMP], KA_JUMP_R, KA_JUMP_L, B.t_air, 0, a, tmp);
+            else sample_into(r, CL_JUMP, B.t_air, 0, a);
+        }
+        if (w > 0.f) {
+            kes_air_clip(r, &r->clip[CL_FALL], KA_FALL_R, KA_FALL_L, B.t_air > 900.f ? B.t_air - 1e3f : B.t_air - at, 1, b, tmp);
+            if (w < 1.f) osk_anim_blend(a, a, b, w, n);
+        }
+        osk_anim_blend(to, to, w < 1.f ? a : b, B.air_w, n);
+    }
+    if (B.land_w > 0.f && r->have[CL_LAND]) {
+        kes_air_clip(r, &r->clip[CL_LAND], KA_LAND_R, KA_LAND_L, B.t_land, 0, a, tmp);
+        osk_anim_blend(to, to, a, B.land_w, n);
+    }
+}
+
+/* Who stands with his weapon away can be looked at from all around, his body turns once he goes (the third person's free
+ * rotation in the game); the engine turned him with every look. With the weapon out he does turn, and now steps while he does:
+ * the engine spun him like a statue. */
+static u8 s_kes_look;
+void kes_body_look(int around) { s_kes_look = (u8)around; }
+static f32 kes_wrap(f32 a) { return a - 6.2831853f * floorf(a / 6.2831853f + 0.5f); }
+static f32 kes_facing(const OskBodyFrame *f, f32 dt) {
+    const int own = f->clip || f->clip1 || f->mix || f->ride || f->swimming || f->first_person || f->hidden;
+    const int stands = f->speed < 5.f && f->grounded && !own;
+    if (own || !KA.on) KA.yaw = f->heading;
+    else if (!s_kes_look || !stands || f->weapon_drawn || f->action != OSK_BODY_ACT_NONE) {
+        const f32 d = kes_wrap(f->heading - KA.yaw), k = 1.f - expf(-14.f * dt);
+        KA.yaw = fabsf(d) < 0.02f || f->weapon_drawn ? f->heading : kes_wrap(KA.yaw + d * k);
+    }
+    const f32 d = KA.on ? kes_wrap(KA.yaw - KA.last) : 0.f;
+    KA.on = 1, KA.last = KA.yaw;
+    KA.rate += ((dt > 1e-4f && fabsf(d) < 1.f ? d / dt : 0.f) - KA.rate) * fminf(dt * 12.f, 1.f);
+    const f32 fast = fabsf(KA.rate);
+    int turns = stands && fast > (KA.turn_w > 0.f ? 0.25f : 0.5f);
+    if (turns) {
+        const int magic = BH.magic[0] || BH.magic[1];
+        const u8 set = f->sneaking ? 5 : !f->weapon_drawn ? 0 : magic ? 4 : B.stance == OSK_STANCE_BOW ? 3
+                 : B.stance == OSK_STANCE_GREATSWORD || B.stance == OSK_STANCE_TWO_HANDED ? 2 : 1;
+        const u8 left = KA.rate < 0.f; /* (clockwise is to the right) */
+        if (KA.turn_w <= 0.f) KA.set = set, KA.turn = left;
+        else if (KA.set != set || KA.turn != left) turns = 0; /* the other way about: these steps end first */
+    }
+    KA.turn_w = approach(KA.turn_w, turns ? 1.f : 0.f, stands ? 5.f : 10.f, dt);
+    /* a clip turns by half a circle in its time */
+    const OskAnimClip *c = &KA.clip[KA_TURN + KA.set * 2 + KA.turn];
+    if (KA.turn_w <= 0.f || !KA.mem[KA_TURN + KA.set * 2 + KA.turn]) KA.turn_t = 0.f;
+    else KA.turn_t += dt * fminf(fmaxf(fast * c->duration / 3.14159265f, 0.5f), 2.f);
+    return KA.yaw;
+}
+static void kes_turn_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a) {
+    const int k = KA_TURN + KA.set * 2 + KA.turn;
+    if (r != &B.r3 || KA.turn_w <= 0.f || !KA.mem[k]) return;
+    const f32 at = osk_anim_time(&KA.clip[k], KA.turn_t, 1);
+    osk_anim_pose_bind(&r->skel, a);
+    osk_anim_sample(&KA.clip[k], at, a);
+    if (r->tail0 >= 0) osk_tails_sample(&r->clip[CL_IDLE], at, B.t_idle, a);
+    osk_anim_blend(to, to, a, kes_ease(KA.turn_w) * (1.f - B.walk_w), r->skel.bone_count);
+}

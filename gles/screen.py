@@ -25,6 +25,8 @@ FILES = {
         # every core is the game's here: what is hidden behind walls and hills is found out on one of them, and not drawn
         ("            const int open = osk_core3_probe(why, sizeof why);\n", "            const int open = 1;\n            snprintf(why, sizeof why, \"any of the processor's\");\n", 1),
         ("            if (open) cores = OSK_CORE_3;\n", "            if (open) cores = OSK_CORE_2;\n", 1),
+        # who stands with his weapon away can be looked at from all around (kes_body.inc.h)
+        ("    osk_body_update(&bf, pdt);\n", "    extern void kes_body_look(int around);\n    kes_body_look(!osk_dialogue_active());\n    osk_body_update(&bf, pdt);\n", 1),
         # people talk with each other (kes_talk.c)
         ("static void cb_voices(f32 dt, int quiet) {\n", "extern void kes_talk(u32 ref, f32 clock, f32 chance, f32 when);\nstatic void cb_voices(f32 dt, int quiet) {\n", 1),
         ("    f32 near = 150.f + CB.caps[i].radius;\n", "    kes_talk(ref, CB.clock, cb_rand(), cb_rand());\n    f32 near = 150.f + CB.caps[i].radius;\n", 1),
@@ -128,6 +130,42 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "                  ((u64)(d->diffuse & 0xFFFu) << 33) | ((u64)(grp & 0x1FFu) << 24) | (key & 0xFFFFFFu);\n"
          "        } else if (c->at_bands && pass == OSK_PASS_ALPHA_TEST) {\n", 1),
         ("(at_bands && pass == OSK_PASS_ALPHA_TEST) ? ~", "(pass == OSK_PASS_OPAQUE ? kes_bands() : at_bands) ? ~", 1),
+        # first person: the upper arm comes nearer to the eye in a swing than the world's near plane (15), which cut it
+        # open: one looked into it. The arms have a depth range of their own, so they get a near plane of their own too
+        ("static void abi_draw(const OskDrawItem *it, const GfxMeshObj *m, const GfxSubDraw *d, int prog, const OskFrameView *view,\n",
+         "#define KES_ARM_NEAR 5.0f\n"
+         "static f32 s_arm_z = 1.0f, s_arm_w; /* clip z = far / (far - near) * (w - near): of the nearer plane, from the other's z and w */\n"
+         "static struct { const OskShFrame *of; OskShFrame *ub; } s_arm_ub[4];\n"
+         "static void kes_arm_begin(const OskFrameView *v) {\n"
+         "    const f32 n = v->z_near, f = v->z_far, k = KES_ARM_NEAR / n, b = f / (f - KES_ARM_NEAR);\n"
+         "    const int on = n > KES_ARM_NEAR && f > n;\n"
+         "    s_arm_z = on ? b * k * (f - n) / f : 1.0f, s_arm_w = on ? b * (1.0f - k) : 0.0f;\n"
+         "    memset(s_arm_ub, 0, sizeof s_arm_ub);\n"
+         "}\n"
+         "static void kes_arm_rows(f32 *rows) { /* four clip rows */\n"
+         "    for (int i = 0; i < 4; i++) rows[8 + i] = s_arm_z * rows[8 + i] + s_arm_w * rows[12 + i];\n"
+         "}\n"
+         "static const OskShFrame *kes_arm_frame(const OskShFrame *of) {\n"
+         "    u32 i = 0;\n"
+         "    while (i < 4u && s_arm_ub[i].of && s_arm_ub[i].of != of) i++;\n"
+         "    if (i == 4u) return of;\n"
+         "    if (!s_arm_ub[i].of) {\n"
+         "        OskShFrame *f = (OskShFrame *)gfx_frame_alloc(sizeof *f, 16);\n"
+         "        if (!f) return of;\n"
+         "        memcpy(f, of, sizeof *f);\n"
+         "        kes_arm_rows(f->v[OSK_F_VIEWPROJ]);\n"
+         "        s_arm_ub[i].of = of, s_arm_ub[i].ub = f;\n"
+         "    }\n"
+         "    return s_arm_ub[i].ub;\n"
+         "}\n\n"
+         "static void abi_draw(const OskDrawItem *it, const GfxMeshObj *m, const GfxSubDraw *d, int prog, const OskFrameView *view,\n", 1),
+        ("    s_draw_lset_eff = (ls_ub && ls_ub != orig_ub) ? s_draw_lset : 0u;\n",
+         "    s_draw_lset_eff = (ls_ub && ls_ub != orig_ub) ? s_draw_lset : 0u;\n"
+         "    if (s_fp_vp && frame_ub) frame_ub = kes_arm_frame(frame_ub);\n", 1),
+        ("        if (p->model.param) write_model_rows((float *)vb + p->model.offset, it, m, view); /* terrain_pl4_v */\n",
+         "        if (s_fp_vp) kes_arm_rows((float *)vb + p->draw.offset);\n"
+         "        if (p->model.param) write_model_rows((float *)vb + p->model.offset, it, m, view); /* terrain_pl4_v */\n", 1),
+        ("    memset(s_shade_ub, 0, sizeof s_shade_ub);", "    kes_arm_begin(view);\n    memset(s_shade_ub, 0, sizeof s_shade_ub);", 1),
     ],
     "app/fx_art.c": [ # a glow is not drawn nearer the eye where it can fade out before what is behind it (cg2essl.py, kes_fade)
         ("    if (!(l > 1.f)) return;\n    const f32 p = 0.35f", "    if (!(l > 1.f) || kes_soft()) return;\n    const f32 p = 0.35f", 1),
@@ -179,6 +217,39 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "    r->thigh[0] = find_bone(&r->skel, \"NPC L Thigh [LThg]\"), r->thigh[1] = find_bone(&r->skel, \"NPC R Thigh [RThg]\");\n", 1),
         ("/* The sway's own clock: its speed", "#include \"kes_body.inc.h\"\n\n/* The sway's own clock: its speed", 1),
         ("                spine_keep(r, B.pa, B.pb);\n", "                kes_strike(r, B.pa, B.pb, B.act_w);\n", 1),
+        # and jumps, falls and landings go as in the game's own graph
+        ("    B.st.clips3 = (u32)rig_load(&B.r3, \"meshes/actors/character/character assets/skeleton.hkx\", kClips3);\n",
+         "    B.st.clips3 = (u32)rig_load(&B.r3, \"meshes/actors/character/character assets/skeleton.hkx\", kClips3);\n    kes_air_load();\n", 1),
+        ("static void *load_payload(u64 key, u32 *size_out) {", "static void kes_air_load(void);\nstatic void kes_air_free(void);\nstatic void *load_payload(u64 key, u32 *size_out) {", 1),
+        ("    rig_free(&B.r3);\n    rig_free(&B.r1);\n", "    kes_air_free();\n    rig_free(&B.r3);\n    rig_free(&B.r1);\n", 1),
+        ("""    if (B.air_w > 0.f && (r->have[CL_JUMP] || r->have[CL_FALL])) {
+        int c = (B.t_air < (r->have[CL_JUMP] ? r->clip[CL_JUMP].duration : 0.f) || !r->have[CL_FALL]) ? CL_JUMP : CL_FALL;
+        f32 t = c == CL_JUMP ? B.t_air : B.t_air - (r->have[CL_JUMP] ? r->clip[CL_JUMP].duration : 0.f);
+        sample_into(r, c, t, c == CL_FALL, B.pb);
+        osk_anim_blend(B.pa, B.pa, B.pb, B.air_w, n);
+    }
+    if (B.land_w > 0.f && r->have[CL_LAND]) {
+        sample_into(r, CL_LAND, B.t_land, 0, B.pb);
+        osk_anim_blend(B.pa, B.pa, B.pb, B.land_w, n);
+    }
+""", "    kes_air_pose(r, B.pa, B.pb, B.pc, B.pd);\n", 1),
+        ("""    if (f->grounded) {
+        if (!B.was_grounded && B.air_grace > 0.12f) B.t_land = 0.f, B.land_w = 1.f;
+        B.air_grace = 0.f;
+    } else {
+        if (f->jumped) B.air_grace = 0.25f, B.t_air = 0.f;
+        else if (B.was_grounded) B.t_air = 1e3f; /* walked off a ledge: fall loop */
+        B.air_grace += dt;
+        B.t_air += dt;
+    }
+    const int eff_ground = f->grounded || f->swimming || (!f->jumped && B.air_grace <= 0.12f);
+    if (f->swimming) B.t_land = 1e3f, B.land_w = 0.f, B.air_grace = 0.f;
+""", "    const int eff_ground = kes_air_step(f, dt);\n", 1),
+        ("        heading_world(B.r3.world, f->heading, f->pos);\n", "        heading_world(B.r3.world, kes_facing(f, dt), f->pos);\n", 1),
+        ("""    B.t_land += dt;
+    if (B.t_land > 0.35f) B.land_w = approach(B.land_w, 0.f, 4.f, dt);
+    B.air_w = approach(B.air_w, eff_ground ? 0.f : 1.f, 8.f, dt);
+""", "    B.air_w = approach(B.air_w, eff_ground ? 0.f : 1.f, eff_ground ? 8.f : 5.f, dt);\n", 1),
     ],
     "game/mount.c": [ # nor this: a horse that skips over a kerb or down a bank gallops on; it falls where the ground is gone
         ("        m->grounded = b->grounded, m->swimming = b->swimming;\n",
@@ -207,10 +278,17 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "if (fabsf(kx * fine - 1.f) < 0.04f && fabsf(ky * fine - 1.f) < 0.04f) kx = ky = 1.f / fine, kes_ui_snap(&px, NULL);", 1),
     ],
     "app/vita/main_vita.c": [
+        # at the highest levels the world fills the 96 MB, and a menu's pictures found no room: more where the handheld has it (kes_quality.c)
+        ("    gc.main_gpu_bytes = 96u << 20;", "    gc.main_gpu_bytes = kes_quality_pool() << 20;", 1),
         # the launcher's quality.txt says only how large the screen is: the setting Graphics Mode decides the rest
-        ("            s_q_own = qf || df;\n", "            s_q_own = (qf && !kes_only_size(qt)) || df;\n", 1),
-        ("        osk_quality_preset(&Q, osk_quality_mode(st->mode));\n",
-         "        const u32 kes_size[2] = {Q.render_w, Q.render_h};\n        osk_quality_preset(&Q, osk_quality_mode(st->mode));\n        Q.render_w = kes_size[0], Q.render_h = kes_size[1];\n", 1),
+        # (and that is the slider Graphics Quality now, kes_quality.c)
+        ("            s_q_own = qf || df;\n", "            s_q_own = (qf && !kes_only_size(qt)) || df;\n            if (!s_q_own) s_kes_key = kes_quality_key(0), kes_quality(&Q);\n", 1),
+        ("static void apply_settings(void) {\n", "static int s_kes_key;\nstatic void apply_settings(void) {\n", 1),
+        ("    if (!s_q_own && Q.id != (u32)osk_quality_mode(st->mode)) {\n        osk_quality_preset(&Q, osk_quality_mode(st->mode));\n",
+         "    if (!s_q_own && s_kes_key != kes_quality_key(st->mode)) {\n        const u32 kes_size[2] = {Q.render_w, Q.render_h};\n        s_kes_key = kes_quality_key(st->mode);\n"
+         "        osk_quality_preset(&Q, OSK_QUALITY_M3);\n        kes_quality(&Q);\n        Q.render_w = kes_size[0], Q.render_h = kes_size[1];\n", 1),
+        ("        if (s_backdrop != 1) osk_ui_swf_draw_box();\n",
+         "        if (kes_rate_text()) osk_gfx_debug_text(8, 8, 0xff40e0ffu, \"%s\", kes_rate_text());\n        if (s_backdrop != 1) osk_ui_swf_draw_box();\n", 1),
         # the character creator (kes_creator.c)
         ("static void rm_draw(void) {\n", "static void rm_draw(void) {\n    kes_ui_as_is(kes_creator());\n", 1),
         ("    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n", "    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n    kes_ui_as_is(0);\n", 1),
@@ -231,6 +309,11 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "    for (u32 i = p->h[7]; i-- > 0;) /* the main movie's own exports come last */\n", 1),
     ],
     "ui/ui_swf.c": [
+        # a menu whose pictures found no room was gone until the next start, and with it the way to a lower Graphics Quality: another try later
+        ("void osk_ui_swf_tick(void) {\n", "static int s_kes_lost = -1;\nstatic u64 s_kes_lost_at;\nvoid osk_ui_swf_tick(void) {\n"
+         "    if (s_kes_lost >= 0 && on_screen() == OSK_UI_NONE && osk_time_us() - s_kes_lost_at > 3000000u) L.missing[s_kes_lost] = 0, s_kes_lost = -1;\n", 1),
+        ("/* 1 = playing, 0 = still loading, -1 = the file is no good */\n", "static int s_kes_lost;\nstatic u64 s_kes_lost_at;\n/* 1 = playing, 0 = still loading, -1 = the file is no good */\n", 1),
+        ("cannot be used, built-in menu\", k_menus[m].file);\n        L.missing[m] = 1;\n", "cannot be used, built-in menu\", k_menus[m].file);\n        L.missing[m] = 1, s_kes_lost = m, s_kes_lost_at = osk_time_us();\n", 1),
         ("    W.p = swf_open(M.pak, M.size, request, NULL);\n    if (!W.p) return -1;\n    W.menu->open();\n",
          "    kes_ui_movie(k_menus[M.cur].file);\n    W.p = swf_open(M.pak, M.size, request, NULL);\n"
          "    if (!W.p) return kes_ui_movie(NULL), -1;\n    W.menu->open();\n    kes_ui_fit(W.p, k_menus[M.cur].file);\n    kes_ui_movie(NULL);\n", 1),
@@ -259,6 +342,22 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
     "dialogue/dialogue.c": [ # the game sends this event when two of its people meet, never for the player, who became one of them and said "Stupid dog." to Stump
         ("    OskStoryEvent ev = {OSK_FOURCC('A', 'D', 'I', 'A'), PLAYER_REF, actor, osk_quest_player_location(D.qs), 0, 0, 0, 0};\n"
          "    osk_quest_story_event(D.qs, &ev);\n", "", 2),
+        # and who is spoken to stops what he was saying: his greeting went on under his answer, in two voices of his at once
+        ("void osk_dialogue_activated(u32 actor) { D.activated = actor; }\n",
+         """static void speech_cut(u32 speaker) {
+    struct Speech *s = speech_of(speaker);
+    if (!s) return;
+    const u32 info = s->info;
+    const int scene = s->scene;
+    if (s->voice) osk_audio_stop(s->voice, 0.1f);
+    s->speaker = 0, s->voice = 0;
+    if (scene) D.sub_text[0] = 0, D.sub_speaker[0] = 0, D.sub_left = 0.f;
+    else fragment(info, speaker, OSK_SCR_FK_END);
+}
+void osk_dialogue_activated(u32 actor) { D.activated = actor; }
+""", 1),
+        ("    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n",
+         "    speech_cut(actor);\n    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n", 2),
     ],
     "ui/ui_swf_magic.c": [("    char fx[700];\n", "    char fx[2000];\n", 1)],
     "ui/ui_craft_magic.c": [("    char fx[400] = \"\", name", "    char fx[2000] = \"\", name", 1), ("    char found[900], fx", "    char found[2000], fx", 1)],
@@ -404,14 +503,23 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("    osk_ui_controls_defaults(plain);\n", "    kes_controls_vita(plain);\n    if (kes_xbox()) {\n        kes_play(&in->buttons, &in->pressed, mine, plain);\n        return;\n    }\n", 1),
     ],
     "ui/ui_swf_journal.c": [
-        ("    OPT_SHADOWS, OPT_MODE\n};\n", "    OPT_SHADOWS, OPT_MODE, OPT_KES_PAD, OPT_KES_SWAP\n};\n", 1),
-        ("    case OPT_SHADOWS: return !s->no_shadows;\n", "    case OPT_SHADOWS: return !s->no_shadows;\n    case OPT_KES_PAD: return !kes_xbox();\n    case OPT_KES_SWAP: return kes_swapped();\n", 1),
+        ("    OPT_SHADOWS, OPT_MODE\n};\n", "    OPT_SHADOWS, OPT_MODE, OPT_KES_PAD, OPT_KES_SWAP, OPT_KES_LEVEL, OPT_KES_CAP, OPT_KES_RATE\n};\n", 1),
+        ("    case OPT_SHADOWS: return !s->no_shadows;\n", "    case OPT_SHADOWS: return !s->no_shadows;\n    case OPT_KES_PAD: return !kes_xbox();\n    case OPT_KES_SWAP: return kes_swapped();\n"
+         "    case OPT_KES_LEVEL: return (double)kes_level() / KES_LEVELS;\n    case OPT_KES_CAP: return kes_cap_row();\n    case OPT_KES_RATE: return kes_rate_shown();\n", 1),
         ("    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n",
-         "    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n    case OPT_KES_SWAP: kes_swapped_set(v != 0); break;\n    case OPT_KES_PAD: {\n        u32 vita[OSK_ACT_COUNT];\n        kes_controls_vita(vita);\n"
+         "    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n    case OPT_KES_SWAP: kes_swapped_set(v != 0); break;\n"
+         "    case OPT_KES_LEVEL: kes_level_set((int)(f * KES_LEVELS + 0.5f)); break;\n    case OPT_KES_CAP: kes_cap_row_set((int)v); break;\n    case OPT_KES_RATE: kes_rate_show(v != 0); break;\n"
+         "    case OPT_KES_PAD: {\n        u32 vita[OSK_ACT_COUNT];\n        kes_controls_vita(vita);\n"
          "        kes_xbox_set(v == 0);\n        kes_binds_fit(s->keybinds, vita);\n        SwfVal plat[2] = {swf_num(3), swf_bool(0)};\n"
          "        swfm_call(J \".SetPlatform\", 2, plat);\n        break;\n    }\n", 1),
         ("static f32 clamp01(f32 v)", "void kes_controls_vita(u32 out_binds[OSK_ACT_COUNT]);\nstatic f32 clamp01(f32 v)", 1),
         ("        options(a0);\n", "        options(a0);\n        ensure_opt(a0, \"PlayStation Buttons\", 2, OPT_KES_PAD, 0);\n        ensure_opt(a0, \"Swap A/B and X/Y\", 2, OPT_KES_SWAP, 0);\n", 1),
+        # instead of the engine's three modes, two of which are places on the slider
+        ("    static const char *const mode[] = {\"Visuals\", \"Performance\", \"Battery\"};\n    ensure_steps(list, \"Graphics Mode\", mode, OSK_ARRAY_COUNT(mode), OPT_MODE, 1);\n",
+         "    ensure_opt(list, \"Graphics Quality\", 0, OPT_KES_LEVEL, (double)KES_LEVEL / KES_LEVELS);\n"
+         "    static const char *const cap[] = {\"Automatic\", \"30 FPS\", \"40 FPS\", \"60 FPS\", \"Unlimited\"};\n"
+         "    ensure_steps(list, \"Frame Rate Limit\", cap, OSK_ARRAY_COUNT(cap), OPT_KES_CAP, 0);\n"
+         "    ensure_opt(list, \"Show Frame Rate\", 2, OPT_KES_RATE, 0);\n", 1),
         ('{{"Move", "PS3_LS"}, {"Look", "PS3_RS"}}', '{{"Move", "PS3_LS"}, {"Look", "PS3_RS"}}, *const xbox[2] = {"360_LS", "360_RS"}', 1),
         ('swfm_sets(e, "buttonName", stick[i][1])', 'swfm_sets(e, "buttonName", kes_xbox() ? xbox[i] : stick[i][1])', 1),
         ("osk_ui_controls_remap(J_.remap_action, pressed)", "osk_ui_controls_remap(J_.remap_action, kes_xbox() ? kes_pad_pressed(pressed) : pressed)", 1),
@@ -421,6 +529,8 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("fmaxf(y[2], y[3]) < 0 || fminf(y[0], y[1]) > 544)", "fmaxf(y[2], y[3]) < 272.f - 0.5f * kes_ui_height() || fminf(y[0], y[1]) > 272.f + 0.5f * kes_ui_height())", 1),
     ],
     "gfx/vita/gfx_text.c": [
+        ("gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return -1;\n", "gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return kes_no_room(stride * h * bpp), -1;\n", 1),
+        ("gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return -1;\n", "gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return kes_no_room(size), -1;\n", 1),
         ("#define MAX_TEXT_QUADS 1536\n", "#define MAX_TEXT_QUADS 4096\n", 1), # a letter is three with its shadow: a message over a full menu broke off
         ("    s_quad_img[s_quads] = s_cur_img;\n", "    kes_place(&v[0].x, sizeof *v, s_cur_img && s_cur_img == gfx_localmap_image());\n    s_quad_img[s_quads] = s_cur_img;\n", 1),
         ("        v[at[i]].add = add & 0xFFFFFFu;\n    }\n", "        v[at[i]].add = add & 0xFFFFFFu;\n    }\n    kes_place(&v[0].x, sizeof *v, image && image == gfx_localmap_image());\n", 1),

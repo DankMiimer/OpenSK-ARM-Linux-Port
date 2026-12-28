@@ -94,6 +94,7 @@ static int window_sdl(void) {
 static EGLDisplay s_dpy = EGL_NO_DISPLAY;
 static EGLSurface s_surf = EGL_NO_SURFACE;
 static __typeof__(eglSwapBuffers) *s_swap;
+static __typeof__(eglSwapInterval) *s_interval;
 
 static int window_egl(void) {
     static const char *const k_egl[] = {"libEGL.so.1", "libEGL.so", "libmali.so.1", "libmali.so.0", "libmali.so", "libMali.so", NULL};
@@ -107,7 +108,7 @@ static int window_egl(void) {
 #undef E
     if (!p_eglGetProcAddress || !p_eglGetDisplay || !p_eglInitialize || !p_eglChooseConfig || !p_eglCreateWindowSurface || !p_eglCreatePbufferSurface ||
         !p_eglCreateContext || !p_eglMakeCurrent || !p_eglSwapInterval || !p_eglSwapBuffers || !p_eglGetError) return -1;
-    s_proc = (void *(*)(const char *))p_eglGetProcAddress, s_swap = p_eglSwapBuffers;
+    s_proc = (void *(*)(const char *))p_eglGetProcAddress, s_swap = p_eglSwapBuffers, s_interval = p_eglSwapInterval;
     s_w = 720, s_h = 480;
     const int fb = s_screen ? open("/dev/fb0", O_RDONLY) : -1;
     struct fb_var_screeninfo v;
@@ -161,6 +162,13 @@ void kes_gl_size(int *w, int *h) {
 }
 int kes_gl_on_screen(void) { return s_screen; }
 int kes_gl_hz(void) { return s_hz; }
+void kes_gl_wait(int on) {
+    static int is = 1;
+    if (on == is || !kes_env("KES_VSYNC", 1)) return;
+    is = on;
+    if (s_window) SDL_GL_SetSwapInterval(on);
+    else if (s_interval) s_interval(s_dpy, on);
+}
 void kes_gl_swap(void) {
     if (!s_window) {
         if (s_screen) s_swap(s_dpy, s_surf);

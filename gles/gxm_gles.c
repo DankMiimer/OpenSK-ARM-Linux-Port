@@ -41,6 +41,7 @@
 #include "gfx/gfx_texlayout.h"
 #include "kes_api.h"
 #include "kes_hooks.h"
+#include "kes_quality.h"
 #include "kes_vsync.h"
 #include "shaders/embed_shaders.h"
 
@@ -1390,45 +1391,53 @@ static void wait_until(u64 due) {
     if (due - now > 8000u) s_time.usual -= s_time.usual / 64u; /* too few that took long must not end it for good */
     usleep((useconds_t)(due - now));
 }
-static void early_build(void);
+static int own_context(void (*work)(void *), void *arg);
+static void early_work(void *arg);
 static void *early_main(void *arg) {
     (void)arg;
-    early_build();
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 15);
+    if (!own_context(early_work, NULL)) printf("kes: no second context, no programs ahead\n");
     atomic_store_explicit(&s_ahead, PAIRS + s_nlearned, memory_order_release);
     return NULL;
 }
-static void early_build(void) {
-    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 15);
+static int own_context(void (*work)(void *), void *arg) { /* runs it with one; 0: there is none */
 #define E(f) __typeof__(f) *p_##f = (__typeof__(f) *)kes_gl_proc(#f)
     E(eglChooseConfig); E(eglCreateContext); E(eglCreatePbufferSurface); E(eglMakeCurrent); E(eglDestroyContext); E(eglDestroySurface);
 #undef E
-    if (!s_dpy || !p_eglChooseConfig || !p_eglCreateContext || !p_eglCreatePbufferSurface || !p_eglMakeCurrent || !p_eglDestroyContext || !p_eglDestroySurface) return;
+    if (!s_dpy || !p_eglChooseConfig || !p_eglCreateContext || !p_eglCreatePbufferSurface || !p_eglMakeCurrent || !p_eglDestroyContext || !p_eglDestroySurface) return 0;
     const EGLint any[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, 0x40 /* ES3 */, EGL_NONE}, *none = any + 2;
     const EGLint size[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE}, version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     EGLConfig cfg;
     EGLint n = 0;
     EGLSurface surface = EGL_NO_SURFACE; /* a console's display has none that are not for its screen: without one, then */
     if (p_eglChooseConfig(s_dpy, any, &cfg, 1, &n) && n) surface = p_eglCreatePbufferSurface(s_dpy, cfg, size);
-    else if (!p_eglChooseConfig(s_dpy, none, &cfg, 1, &n) || !n) return;
+    else if (!p_eglChooseConfig(s_dpy, none, &cfg, 1, &n) || !n) return 0;
     const EGLContext ctx = p_eglCreateContext(s_dpy, cfg, EGL_NO_CONTEXT, version);
-    if (ctx == EGL_NO_CONTEXT || !p_eglMakeCurrent(s_dpy, surface, surface, ctx)) { printf("kes: no second context, no programs ahead\n"); return; }
+    const int is = ctx != EGL_NO_CONTEXT && p_eglMakeCurrent(s_dpy, surface, surface, ctx);
+    if (is) work(arg), p_eglMakeCurrent(s_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (ctx != EGL_NO_CONTEXT) p_eglDestroyContext(s_dpy, ctx);
+    if (surface != EGL_NO_SURFACE) p_eglDestroySurface(s_dpy, surface);
+    return is;
+}
+static int build_one(const char *pair) { /* 0: it is there already */
+    int vi, fi;
+    if (!pair_named(pair, &vi, &fi)) return 0;
+    const u64 h = program_hash(&kes_programs[vi], &kes_programs[fi]);
+    char path[512];
+    cache_path(path, sizeof path, h);
+    if (access(path, R_OK) == 0) return 0;
+    glDeleteProgram(program_build(&kes_programs[vi], &kes_programs[fi], h));
+    return 1;
+}
+static void early_work(void *arg) {
+    (void)arg;
     const u64 t0 = kes_time_us();
     u32 built = 0;
     const char *pair;
     for (u32 i = 0; (pair = pair_at(i)) && s_running > 0; i++) {
         atomic_store_explicit(&s_ahead, i, memory_order_release);
-        int vi, fi;
-        if (!pair_named(pair, &vi, &fi)) continue;
-        const u64 h = program_hash(&kes_programs[vi], &kes_programs[fi]);
-        char path[512];
-        cache_path(path, sizeof path, h);
-        if (access(path, R_OK) == 0) continue;
-        glDeleteProgram(program_build(&kes_programs[vi], &kes_programs[fi], h));
-        built++;
+        built += (u32)build_one(pair);
     }
-    p_eglMakeCurrent(s_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    p_eglDestroyContext(s_dpy, ctx);
-    if (surface != EGL_NO_SURFACE) p_eglDestroySurface(s_dpy, surface);
     if (built) printf("kes: %u programs built ahead in %u s\n", built, (u32)((kes_time_us() - t0) / 1000000u));
 }
 
@@ -1731,16 +1740,19 @@ static struct {
     u32 drawn;
 } T;
 #define TURN_US 1500u /* after a refresh: its time is known that well */
-static int s_fps, s_fps_mode;
+static volatile int s_fps, s_fps_mode;
+static volatile int s_late_new; /* pictures became cheaper: count from here */
 int kes_fps_mode(void) { return s_fps_mode; }
-void kes_mode(int vblanks) { s_fps_mode = vblanks > 1 && !kes_env("KES_FPS", 0) ? 30 : 0; } /* the game's own setting: Visuals and Battery ask for half the pictures */
+void kes_mode(int vblanks) { s_fps_mode = vblanks > 1 && kes_cap() == KES_CAP_AUTO ? 30 : 0; } /* a quality.txt of the player's own that asks for half the pictures */
 int kes_fps_own(void) {
     if (!s_fps) {
-        const int want = kes_env("KES_FPS", 40);
-        s_fps = want >= 50 || want <= 0 ? 60 : want > 35 ? 40 : 30;
+        const int cap = kes_cap();
+        s_fps = cap > 0 ? cap : 40; /* none: see kes_smooth.c */
     }
     return s_fps;
 }
+void kes_fps_again(void) { s_fps = 0, s_late_new = 1; }
+int kes_free(void) { return !s_fps_mode && kes_cap() == KES_CAP_NONE; }
 int kes_fps(void) { return s_fps_mode ? s_fps_mode : kes_fps_own(); }
 
 /* ---- done with a frame: fences ------------------------------------------------------------------------------------------- */
@@ -1888,7 +1900,6 @@ int sceDisplayWaitSetFrameBufMulti(unsigned int n) {
 #define LATE_MUCH 3000
 static atomic_int s_late = -1; /* microseconds, -1: no new picture */
 int kes_late(void) { return atomic_exchange_explicit(&s_late, -1, memory_order_relaxed); }
-static int s_late_new; /* pictures became cheaper: count from here */
 static int s_late_is, s_late_asks; /* pictures do not keep their turn; and kes_smooth decides what to do about it */
 static int s_late_hold; /* nothing comes back (kes_smooth.c) */
 static int s_late_more; /* leave more out: for so many pictures (every other one says so; what does not grow is not taken for late) */
@@ -1897,7 +1908,7 @@ static void late_note(u64 now) { /* a picture has gone to the screen */
     static u32 n, sum, few, few_sum, wait, again; /* the last two in 128 pictures */
     static int is = LATE_ROOM;
     const u64 step = now - last;
-    const u32 want = kes_fps() == 60 ? 16750u : kes_fps() == 40 ? 25200u : 33550u; /* 0.3, 1 and 3.2 ms more: see above */
+    const u32 want = kes_free() ? 23200u : kes_fps() == 60 ? 16750u : kes_fps() == 40 ? 25200u : 33550u; /* 0.3, 1 and 3.2 ms more: see above */
     const int full = s_late_hold || (s_size < 100 && kes_cull_px() <= 16.f); /* only tiny things are missing: the world's size comes first (kes_smooth.c) */
     int late;
     last = now;
@@ -1984,7 +1995,10 @@ static void light_take(u32 w, u32 h) { /* no width: nothing to see, but every pi
     L.of[k].there = 1, L.of[k].phase = (u8)(L.phase++ & 3u); /* the buffer is coherent: the picture's fence is all it takes */
 }
 static u64 s_busy; /* the kes thread has worked since then */
+static volatile float s_fps_now;
+float kes_fps_now(void) { return s_fps_now; }
 static void swap(void) {
+    kes_gl_wait(!kes_free());
     const u64 t0 = kes_time_us();
     const s64 up = kes_vsync_at(t0) + 1;
     kes_gl_swap();
@@ -1996,7 +2010,13 @@ static void swap(void) {
     T.swaps++;
     pthread_cond_broadcast(&s_done);
     pthread_mutex_unlock(&s_lock);
-    late_note(kes_fps() < 60 ? kes_vsync_time(up) : t1);
+    late_note(kes_fps() < 60 && !kes_free() ? kes_vsync_time(up) : t1);
+    {
+        static u64 from;
+        static u32 n;
+        if (t1 - from > 2000000u) from = t1, n = 0; /* a place was loaded */
+        else if (++n && t1 - from >= 500000u) s_fps_now = (float)n * 1e6f / (float)(t1 - from), from = t1, n = 0;
+    }
     kes_st.frames++, kes_st.swap_us += (u32)(t1 - t0);
     s_time.spent -= t1 - t0 /* taken off again when the batch is counted */, s_time.shown = t1, s_time.fetched = 0;
 }
@@ -2026,8 +2046,8 @@ static void targets_ahead(const Image *shown, int sizes) {
     static u32 pictures;
     const int smooth = s_smooth;
     if (++pictures < 8u) return; /* until then not all that are shown are there */
-    for (u32 i = 0; sizes && i < 4u; i++)
-        if (kes_size(i) && kes_size(i) < 100) low_of(shown, kes_size(i));
+    for (u32 i = 0; sizes && kes_size(i); i++)
+        if (kes_size(i) < 100) low_of(shown, kes_size(i));
     for (u32 k = 0; k < 2u * (4u + IMAGES); k++) {
         Image *m = k < 8u ? &s_low[k >> 1] : &s_img[(k >> 1) - 4u];
         const int plain = (int)(k & 1u);
@@ -2049,14 +2069,160 @@ static void targets_ahead(const Image *shown, int sizes) {
     s_smooth = smooth;
 }
 
+/* a picture of w x h in the corner of a texture, as large on the screen as its shape allows */
+static void to_screen(GLuint seen, u32 w, u32 h, u32 tw, u32 th) {
+    int sw, sh;
+    kes_gl_size(&sw, &sh);
+    if (!s_blit) {
+        static const char v[] = "#version 310 es\nlayout(location=0) uniform vec2 k; layout(location=1) uniform vec2 r; out highp vec2 t; void main(){vec2 p=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);"
+                                "gl_Position=vec4(p.x*r.x+p.y*r.y,p.y*r.x-p.x*r.y,0,1); t=vec2(p.x*0.5+0.5,0.5-p.y*0.5)*k;}";
+        static const char f[] = "#version 310 es\nprecision mediump float; layout(binding=0) uniform sampler2D s; in highp vec2 t; out vec4 c; void main(){c=vec4(texture(s,t).rgb,1.0);}";
+        const GLuint a = compile(GL_VERTEX_SHADER, "", v, "blit"), b = compile(GL_FRAGMENT_SHADER, "", f, "blit");
+        s_blit = glCreateProgram();
+        glAttachShader(s_blit, a), glAttachShader(s_blit, b), glLinkProgram(s_blit);
+        glGenVertexArrays(1, &s_blit_vao);
+        blit_sampler();
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    G.fbo = 0;
+    const GLenum a = GL_COLOR;
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &a);
+    glColorMask(1, 1, 1, 1);
+    glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glDisable(GL_STENCIL_TEST), glDisable(GL_CULL_FACE), glDisable(GL_POLYGON_OFFSET_FILL);
+    scissor(0, 0, 0, 0, 0);
+    glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT);
+    const int turn = kes_env("KES_ROTATE", sh > sw ? 90 : 0) / 90 & 3, pw = turn & 1 ? sh : sw, ph = turn & 1 ? sw : sh; /* clockwise */
+    int vw = pw, vh = ph;
+    if (!kes_env("KES_STRETCH", 0)) { /* the picture's own shape */
+        if (pw * (int)h > ph * (int)w) vw = ph * (int)w / (int)h;
+        else vh = pw * (int)h / (int)w;
+    }
+    if (turn & 1) { const int x = vw; vw = vh, vh = x; }
+    glDepthRangef(0, 1);
+    glBindVertexArray(s_blit_vao), G.vao = s_blit_vao;
+    glActiveTexture(GL_TEXTURE0), G.active = 0;
+    glBindTexture(GL_TEXTURE_2D, seen), G.tex[0] = seen;
+    glBindSampler(0, s_blit_sampler), G.sampler[0] = s_blit_sampler;
+    glViewport((sw - vw) / 2, (sh - vh) / 2, vw, vh);
+    glUseProgram(s_blit), G.prog = s_blit;
+    glUniform2f(0, (float)w / (float)tw, (float)h / (float)th);
+    glUniform2f(1, turn & 1 ? 0.f : turn ? -1.f : 1.f, turn == 1 ? 1.f : turn == 3 ? -1.f : 0.f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    G.fixed_known = G.blend_known = 0;
+}
+
+/* The first start of a new installation, or with another driver: the programs nearly all places need are built before anything else,
+ * by as many threads as there are cores, behind a picture that says so. Without it the first minutes of the game stood still for up
+ * to four seconds at a time. */
+#include "kes_first.h"
+#define FIRST_FEW 60 /* fewer: early_work does it alone */
+static atomic_uint s_first_at, s_first_done, s_first_busy;
+static atomic_int s_first_go;
+static void first_work(void *arg) {
+    (void)arg;
+    const char *pair;
+    for (u32 i; atomic_load(&s_first_go) && (i = atomic_fetch_add(&s_first_at, 1)) < PAIRS && (pair = pair_at(i));) atomic_fetch_add(&s_first_done, (u32)build_one(pair));
+}
+static void *first_main(void *arg) {
+    own_context(first_work, arg);
+    atomic_fetch_sub(&s_first_busy, 1);
+    return NULL;
+}
+static void word_put(u8 *px, int w, int h, int x, int y, int word, int bright) {
+    const char *s = k_words[word].px;
+    for (int at = 0, all = k_words[word].w * k_words[word].h; at < all && *s; s++) {
+        int n = 0;
+        while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0';
+        for (n = n ? n : 1; n-- && at < all; at++) {
+            const int i = x + at % k_words[word].w, j = y + at / k_words[word].w;
+            if (i >= 0 && j >= 0 && i < w && j < h) px[(j * w + i) * 4] = px[(j * w + i) * 4 + 1] = px[(j * w + i) * 4 + 2] = (u8)((*s - 'a') * bright / 15);
+        }
+    }
+}
+static void first_picture(u8 *px, int w, int h, int percent) {
+    for (int i = 0; i < w * h * 4; i++) px[i] = (i & 3) == 3 ? 255 : 0;
+    const int y = h * 2 / 5, x0 = w / 6, x1 = w - x0;
+    word_put(px, w, h, (w - k_words[0].w) / 2, y - 50, 0, 225);
+    word_put(px, w, h, (w - k_words[1].w) / 2, y + 70, 1, 140);
+    for (int j = 0; j < 14; j++)
+        for (int i = x0; i < x1; i++) {
+            const int edge = !j || j == 13 || i == x0 || i == x1 - 1, in = j > 2 && j < 11 && i > x0 + 2 && i < x0 + 3 + (x1 - x0 - 6) * percent / 100;
+            if (edge || in) memset(px + ((y + j) * w + i) * 4, edge ? 110 : 200, 3);
+        }
+    char text[16];
+    snprintf(text, sizeof text, "%d%%", percent);
+    int wide = 0;
+#define WORD_OF(c) ((c) == '%' ? 12 : 2 + (c) - '0')
+    for (const char *c = text; *c; c++) wide += k_words[WORD_OF(*c)].w;
+    for (int x = (w - wide) / 2, i = 0; text[i]; x += k_words[WORD_OF(text[i])].w, i++) word_put(px, w, h, x, y + 26, WORD_OF(text[i]), 200);
+}
+static void first_start(void) {
+    if (!getenv("KES_CACHE") || !kes_env("KES_AHEAD", 1) || !kes_env("KES_FIRST", 1)) return;
+    u32 missing = 0;
+    for (u32 i = 0; i < PAIRS; i++) {
+        int vi, fi;
+        char path[512];
+        if (!pair_named(pair_at(i), &vi, &fi)) continue;
+        cache_path(path, sizeof path, program_hash(&kes_programs[vi], &kes_programs[fi]));
+        missing += access(path, R_OK) != 0;
+    }
+    if (missing < FIRST_FEW) return;
+    int sw, sh;
+    kes_gl_size(&sw, &sh);
+    const int longer = sw > sh ? sw : sh, shorter = sw > sh ? sh : sw, h = 480, w = longer * h / shorter & ~7;
+    u8 *px = (u8 *)malloc((size_t)w * h * 4u);
+    if (!px) return;
+    const u64 t0 = kes_time_us();
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    const int threads = kes_env("KES_FIRST_THREADS", cores < 1 ? 1 : cores > 4 ? 4 : (int)cores);
+    printf("kes: %u of %u programs are to be built, by %d threads\n", missing, (u32)PAIRS, threads);
+    atomic_store(&s_first_go, 1);
+    for (int i = 0; i < threads; i++) {
+        pthread_t th;
+        atomic_fetch_add(&s_first_busy, 1);
+        if (pthread_create(&th, NULL, first_main, NULL)) atomic_fetch_sub(&s_first_busy, 1);
+        else pthread_detach(th);
+    }
+    GLuint tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+    for (int shown = -1, twice = 0; atomic_load(&s_first_busy); usleep(50000)) {
+        const u32 done = atomic_load(&s_first_done);
+        const int percent = done >= missing ? 100 : (int)(done * 100u / missing);
+        if (kes_time_us() - t0 > 300000000u) atomic_store(&s_first_go, 0); /* a slow one: the rest while one plays */
+        if (percent != shown || ++twice < 3) { /* the screen has more than one picture */
+            if (percent != shown) twice = 0;
+            first_picture(px, w, h, shown = percent);
+            glActiveTexture(GL_TEXTURE0), G.active = 0;
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            to_screen(tex, (u32)w, (u32)h, (u32)w, (u32)h);
+            kes_gl_swap();
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0), G.tex[0] = 0;
+    glDeleteTextures(1, &tex);
+    free(px);
+    printf("kes: %u programs built in %u s\n", atomic_load(&s_first_done), (u32)((kes_time_us() - t0) / 1000000u));
+}
+
 static void present(const u32 *w) { /* address, width, height */
     static int every = -1;
     if (every < 0) every = kes_env("KES_STATS", 0);
     const int slow = kes_env("KES_SLOW", 0);
-    static int size = -1;
-    if (size < 0) size = kes_env("KES_SIZE", 0), size = size > 100 ? 100 : size > 0 && size < 40 ? 40 : size, s_size = size ? size : 100;
-    if (every > 0 || s_aa_auto || !size) fence_put((Fence){0}); /* what comes now can have to wait for the screen: not counted */
-    if ((s_late_asks = s_aa_auto || !size)) {
+    static int own = -1, aa_own;
+    if (own < 0) own = kes_env("KES_SIZE", 0), own = own > 100 ? 100 : own > 0 && own < 40 ? 40 : own, aa_own = !s_aa || !s_aa_auto, s_size = own ? own : 100;
+    int size = own;
+    {
+        int most, least;
+        kes_quality_sizes(&most, &least);
+        if (!own && most == least) s_size = size = most;
+        if (!aa_own) s_aa_auto = kes_quality_edges() == 1, s_smooth = s_aa_auto ? s_smooth : kes_quality_edges() == 2;
+    }
+    const int asks = s_aa_auto || !size || kes_cap() == KES_CAP_AUTO;
+    if (every > 0 || asks) fence_put((Fence){0}); /* what comes now can have to wait for the screen: not counted */
+    if ((s_late_asks = asks)) {
         const KesLook l = kes_smooth(__atomic_load_n(&s_gpu_us, __ATOMIC_RELAXED), kes_time_us(), s_late_is, s_aa_auto, !size);
         s_late_is = 0;
         s_late_hold = l.hold;
@@ -2076,52 +2242,15 @@ static void present(const u32 *w) { /* address, width, height */
     for (int i = 0; i < IMAGES; i++)
         if (s_img[i].used && s_img[i].addr == w[0]) m = &s_img[i];
     if (m && !m->f16) {
-        int sw, sh;
-        kes_gl_size(&sw, &sh);
         if (s_shot) {
             s_shot = 0;
             glBindFramebuffer(GL_FRAMEBUFFER, image_fbo(m, 0));
             ppm_write(s_shot_path, (int)w[1], (int)w[2]);
         }
-        if (!s_blit) {
-            static const char v[] = "#version 310 es\nlayout(location=0) uniform vec2 k; layout(location=1) uniform vec2 r; out highp vec2 t; void main(){vec2 p=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);"
-                                    "gl_Position=vec4(p.x*r.x+p.y*r.y,p.y*r.x-p.x*r.y,0,1); t=vec2(p.x*0.5+0.5,0.5-p.y*0.5)*k;}";
-            static const char f[] = "#version 310 es\nprecision mediump float; layout(binding=0) uniform sampler2D s; in highp vec2 t; out vec4 c; void main(){c=vec4(texture(s,t).rgb,1.0);}";
-            const GLuint a = compile(GL_VERTEX_SHADER, "", v, "blit"), b = compile(GL_FRAGMENT_SHADER, "", f, "blit");
-            s_blit = glCreateProgram();
-            glAttachShader(s_blit, a), glAttachShader(s_blit, b), glLinkProgram(s_blit);
-            glGenVertexArrays(1, &s_blit_vao);
-            blit_sampler();
-        }
         const GLuint seen = m->low ? m->low->tex : m->tex;
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        G.fbo = 0;
-        const GLenum a = GL_COLOR;
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &a);
-        glColorMask(1, 1, 1, 1);
-        glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glDisable(GL_STENCIL_TEST), glDisable(GL_CULL_FACE), glDisable(GL_POLYGON_OFFSET_FILL);
-        scissor(0, 0, 0, 0, 0);
-        glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT);
-        const int turn = kes_env("KES_ROTATE", sh > sw ? 90 : 0) / 90 & 3, pw = turn & 1 ? sh : sw, ph = turn & 1 ? sw : sh; /* clockwise */
-        int vw = pw, vh = ph;
-        if (!kes_env("KES_STRETCH", 0)) { /* the picture's own shape */
-            if (pw * (int)w[2] > ph * (int)w[1]) vw = ph * (int)w[1] / (int)w[2];
-            else vh = pw * (int)w[2] / (int)w[1];
-        }
-        if (turn & 1) { const int x = vw; vw = vh, vh = x; }
-        glDepthRangef(0, 1);
-        glBindVertexArray(s_blit_vao), G.vao = s_blit_vao;
-        glActiveTexture(GL_TEXTURE0), G.active = 0;
-        glBindTexture(GL_TEXTURE_2D, seen), G.tex[0] = seen;
-        glBindSampler(0, s_blit_sampler), G.sampler[0] = s_blit_sampler;
         if (m->low) light_take(m->low->w, m->low->h);
         else light_take(w[1], w[2]);
-        glViewport((sw - vw) / 2, (sh - vh) / 2, vw, vh);
-        glUseProgram(s_blit), G.prog = s_blit;
-        glUniform2f(0, (float)w[1] / m->w, (float)w[2] / m->h);
-        glUniform2f(1, turn & 1 ? 0.f : turn ? -1.f : 1.f, turn == 1 ? 1.f : turn == 3 ? -1.f : 0.f);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        G.fixed_known = G.blend_known = 0;
+        to_screen(seen, w[1], w[2], m->w, m->h);
         for (int i = 0; i < IMAGES; i++)
             if (s_img[i].used && i != (int)(m - s_img)) s_img[i].cleared = 0;
         m->cleared = 0, m->low = NULL;
@@ -2139,7 +2268,7 @@ static void present(const u32 *w) { /* address, width, height */
         pthread_mutex_lock(&s_lock);
         const s64 turn = T.up + refreshes(); /* when the one that is up has had its time */
         pthread_mutex_unlock(&s_lock);
-        T.due = kes_vsync_time(turn - 1) + TURN_US;
+        T.due = kes_free() ? 0 : kes_vsync_time(turn - 1) + TURN_US;
     }
     T.waiting = 1;
     if (kes_fps() == 60 || kes_time_us() >= T.due) swap();
@@ -2170,10 +2299,10 @@ static void present(const u32 *w) { /* address, width, height */
                                    T.steps[0], T.steps[1], T.steps[2], T.steps[3], T.steps[4], 100u * T.even / (s.frames ? s.frames : 1u), (double)kes_vsync_every());
         memset(T.steps, 0, sizeof T.steps), T.even = 0;
         printf("kes: %.1f fps | a frame: scenes %.1f draws %.0f tris %.0f programs %.0f ub %.0f tex %.0f streams %.0f | uploads %u (%u KB, %.1f ms) compiled %u loaded %u (%.1f ms) ahead %u skipped %u | "
-               "busy %.1f ms, swap %.1f ms, gpu %.1f ms | textures %u MB, light %u | edges %s at %d%%%s | detail: %s\n",
+               "busy %.1f ms, swap %.1f ms, gpu %.1f ms | pools %s, textures %u MB, light %u | edges %s at %d%%%s | detail: %s\n",
                (double)(n * 1e6f / (float)(now - last)), (double)(s.scenes / n), (double)(s.draws / n), (double)(s.tris / n), (double)(s.programs / n), (double)(s.uniform_binds / n),
                (double)(s.texture_binds / n), (double)(s.stream_binds / n), s.uploads, s.upload_kb, s.upload_us / 1e3, s.compiled, s.loaded, s.compile_us / 1e3, s.ahead, s.skipped,
-               (double)(s.draw_us / n / 1e3f), (double)(s.swap_us / n / 1e3f), (double)(s.gpu_us / n / 1e3f), kes_texture_mb(), light_mean(), s_aa && s_smooth ? "smooth" : "plain", s_size, s.turned ? " (turned)" : "", kes_detail());
+               (double)(s.draw_us / n / 1e3f), (double)(s.swap_us / n / 1e3f), (double)(s.gpu_us / n / 1e3f), kes_room(), kes_texture_mb(), light_mean(), s_aa && s_smooth ? "smooth" : "plain", s_size, s.turned ? " (turned)" : "", kes_detail());
         fflush(stdout);
         last = now;
     }
@@ -2231,7 +2360,7 @@ static void *kes_main(void *arg) {
             sigaction(SIGSEGV, &a, &s_segv);
             printf("kes: memory is watched and copied%s\n", s_ranges ? ", draws come with their range" : "");
         }
-        if (kes_fps() < 60) kes_vsync_start(kes_gl_hz());
+        kes_vsync_start(kes_gl_hz());
         GLint formats = 0;
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
         if (formats < 1) unsetenv("KES_CACHE"), printf("kes: this driver gives no programs away, they are built each time\n");
@@ -2241,6 +2370,7 @@ static void *kes_main(void *arg) {
         if (s_aa) printf("kes: %d samples a pixel%s\n", s_aa, s_aa_auto ? " where there is time" : "");
         glEnable(GL_DITHER), glDisable(GL_DITHER);
         printf("kes: %s, %s\n", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
+        first_start();
     }
     sem_post(up);
     if (s_running < 0) return NULL;

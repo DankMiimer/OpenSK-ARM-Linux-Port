@@ -2,6 +2,7 @@
 #include "gfx/vita/gfx_internal.h"
 
 #include "kes.h"
+#include "kes_quality.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,12 +18,24 @@ const char *kes_detail(void) { /* what the engine leaves out to be in time (gfx_
     return s;
 }
 
+const char *kes_room(void) { /* used of the engine's two pools of graphics memory */
+    static char text[64];
+    const GfxPool *c = &g_gfx.pool[GFX_POOL_CDRAM], *m = &g_gfx.pool[GFX_POOL_MAIN];
+    snprintf(text, sizeof text, "%u of %u and %u of %u MB", c->range.used_bytes >> 20, c->size >> 20, m->range.used_bytes >> 20, m->size >> 20);
+    return text;
+}
+void kes_no_room(unsigned bytes) { printf("kes: no room for a picture of the interface, %u KB; used: %s\n", bytes >> 10, kes_room()); }
+
 float kes_cull_px(void) { return g_gfx_extra.gov.cull_px; }
 float kes_cull_lod(void) { return g_gfx_extra.gov.lod_mult; }
+int kes_cull_all(void) { /* it leaves out as much as it ever does */
+    const float px = g_gfx.cfg.gov_max_px, lod = g_gfx.cfg.gov_lod_max;
+    return kes_cull_px() > 0.975f * (px > 0.f ? px : 42.f) && kes_cull_lod() > 0.9f * (lod > 1.f ? lod : 5.f);
+}
 unsigned kes_shadow_res(void) {
     static unsigned res;
     if (!res) {
-        const int want = kes_env("KES_SHADOW", 1024);
+        const int want = kes_env("KES_SHADOW", kes_quality_shadow());
         res = want >= 2048 ? 2048u : want >= 1024 ? 1024u : 512u;
     }
     return res;
@@ -30,9 +43,9 @@ unsigned kes_shadow_res(void) {
 unsigned kes_shadow_gap(void) {
     static int gap = -1;
     if (gap < 0) gap = kes_env("KES_SHADOW_GAP", 0), gap = gap < 0 ? 0 : gap > 30 ? 30 : gap;
-    return gap ? (unsigned)gap : kes_cull_px() > 30.f ? 2u : 1u; /* every second picture where time is short */
+    return gap ? (unsigned)gap : kes_cull_px() > 30.f || kes_quality_low() > 0.55f ? 2u : 1u; /* every second picture where time is short */
 }
-float kes_shine_px(void) { const float px = 2.5f * kes_cull_px(); return px > 3.f ? px : 3.f; } /* 3: the engine's own limit */
+float kes_shine_px(void) { const float px = 2.5f * kes_cull_px(), least = 3.f + 7.f * kes_quality_low(); return px > least ? px : least; } /* 3: the engine's own limit */
 
 const char *kes_skinned(const char *vname) {
     static const char *const k[][2] = {{"effect_v", "effect_skin_v"}, {"effect2_v", "effect2_skin_v"}, {"effect2_add_v", "effect2_add_skin_v"},
