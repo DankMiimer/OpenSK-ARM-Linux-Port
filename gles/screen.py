@@ -25,6 +25,9 @@ FILES = {
         # every core is the game's here: what is hidden behind walls and hills is found out on one of them, and not drawn
         ("            const int open = osk_core3_probe(why, sizeof why);\n", "            const int open = 1;\n            snprintf(why, sizeof why, \"any of the processor's\");\n", 1),
         ("            if (open) cores = OSK_CORE_3;\n", "            if (open) cores = OSK_CORE_2;\n", 1),
+        # people talk with each other (kes_talk.c)
+        ("static void cb_voices(f32 dt, int quiet) {\n", "extern void kes_talk(u32 ref, f32 clock, f32 chance, f32 when);\nstatic void cb_voices(f32 dt, int quiet) {\n", 1),
+        ("    f32 near = 150.f + CB.caps[i].radius;\n", "    kes_talk(ref, CB.clock, cb_rand(), cb_rand());\n    f32 near = 150.f + CB.caps[i].radius;\n", 1),
     ],
     "app/app_grab.inc.h": [ # what is lifted stays in the hand when the button is let go, until it is pressed again: a thumb cannot do both
         ("    u8 asked, corpse; ", "    u8 kept;\n    u8 asked, corpse; ", 1),

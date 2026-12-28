@@ -16,6 +16,7 @@
 #export KES_SHADOW=2048   # shadows twice as fine: 65 MB more memory and a little slower (512: coarser; without this line: 1024)
 #export KES_SHADOW_GAP=1  # people's shadows drawn anew with every picture, or every 2nd, 3rd (without this line: 1, and 2 where time is short)
 #export KES_SOFT=0        # fog and smoke end hard where they touch something, as on a Vita
+#export KES_TALK=0        # people do not talk with each other (1 to 100: how often in percent; without this line: 10, as in the game itself)
 #export KES_WINDOW=fbdev  # straight on Mali's framebuffer driver instead of a window of SDL's
 #export KES_COPY=1        # copy memory to the graphics driver (0: share it; without this line: what suits the driver)
 #export KES_STATS=120     # a line of numbers in log.txt every 120 frames
