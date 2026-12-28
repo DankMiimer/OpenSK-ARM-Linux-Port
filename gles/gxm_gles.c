@@ -1946,14 +1946,15 @@ static volatile sig_atomic_t s_shot;
 static void shot_signal(int n) { (void)n, s_shot = 1; }
 static char s_shot_path[256];
 
-static void ppm_write(const char *path, int w, int h) { /* of the framebuffer that is bound */
+static void ppm_write(const char *path, int w, int h) { /* of the framebuffer that is bound, its last line first */
     u8 *p = (u8 *)malloc((size_t)w * (size_t)h * 4u);
     FILE *f = p ? fopen(path, "wb") : NULL;
     if (f) {
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, p);
         fprintf(f, "P6\n%d %d\n255\n", w, h);
-        for (int i = 0; i < w * h; i++) fwrite(p + (size_t)i * 4u, 1, 3, f);
+        for (int y = h; y--;)
+            for (int x = 0; x < w; x++) fwrite(p + ((size_t)y * (size_t)w + (size_t)x) * 4u, 1, 3, f);
         fclose(f);
     }
     free(p);
@@ -2069,8 +2070,10 @@ static void targets_ahead(const Image *shown, int sizes) {
     s_smooth = smooth;
 }
 
-/* a picture of w x h in the corner of a texture, as large on the screen as its shape allows */
-static void to_screen(GLuint seen, u32 w, u32 h, u32 tw, u32 th) {
+/* a picture of w x h in the corner of a texture, as large on the screen as its shape allows; its light is taken from the first lw x lh
+ * pixels (0: not at all). That has to be done here, with the screen and the picture bound: elsewhere it drew its black strip into the
+ * picture itself and measured some other texture, and the exposure ran up and down with that. */
+static void to_screen(GLuint seen, u32 w, u32 h, u32 tw, u32 th, u32 lw, u32 lh) {
     int sw, sh;
     kes_gl_size(&sw, &sh);
     if (!s_blit) {
@@ -2103,6 +2106,7 @@ static void to_screen(GLuint seen, u32 w, u32 h, u32 tw, u32 th) {
     glActiveTexture(GL_TEXTURE0), G.active = 0;
     glBindTexture(GL_TEXTURE_2D, seen), G.tex[0] = seen;
     glBindSampler(0, s_blit_sampler), G.sampler[0] = s_blit_sampler;
+    if (lw) light_take(lw, lh);
     glViewport((sw - vw) / 2, (sh - vh) / 2, vw, vh);
     glUseProgram(s_blit), G.prog = s_blit;
     glUniform2f(0, (float)w / (float)tw, (float)h / (float)th);
@@ -2197,7 +2201,7 @@ static void first_start(void) {
             glActiveTexture(GL_TEXTURE0), G.active = 0;
             glBindTexture(GL_TEXTURE_2D, tex);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            to_screen(tex, (u32)w, (u32)h, (u32)w, (u32)h);
+            to_screen(tex, (u32)w, (u32)h, (u32)w, (u32)h, 0, 0);
             kes_gl_swap();
         }
     }
@@ -2242,15 +2246,13 @@ static void present(const u32 *w) { /* address, width, height */
     for (int i = 0; i < IMAGES; i++)
         if (s_img[i].used && s_img[i].addr == w[0]) m = &s_img[i];
     if (m && !m->f16) {
-        if (s_shot) {
+        to_screen(m->low ? m->low->tex : m->tex, w[1], w[2], m->w, m->h, m->low ? m->low->w : w[1], m->low ? m->low->h : w[2]);
+        if (s_shot) { /* what the player sees, not the engine's picture: something can have gone wrong on the way */
+            int sw, sh;
+            kes_gl_size(&sw, &sh);
             s_shot = 0;
-            glBindFramebuffer(GL_FRAMEBUFFER, image_fbo(m, 0));
-            ppm_write(s_shot_path, (int)w[1], (int)w[2]);
+            ppm_write(s_shot_path, sw, sh);
         }
-        const GLuint seen = m->low ? m->low->tex : m->tex;
-        if (m->low) light_take(m->low->w, m->low->h);
-        else light_take(w[1], w[2]);
-        to_screen(seen, w[1], w[2], m->w, m->h);
         for (int i = 0; i < IMAGES; i++)
             if (s_img[i].used && i != (int)(m - s_img)) s_img[i].cleared = 0;
         m->cleared = 0, m->low = NULL;
