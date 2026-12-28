@@ -1,6 +1,6 @@
 # OpenSK-ARM-Linux-Port
 
-Runs [OpenSK-Vita v1.2.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.2.0), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
+Runs [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
 
 **Playable, early.** There is no download: you build it, and you convert the data from your own copy of the game. This repository holds no game files, no upstream source and no binaries.
 
@@ -15,7 +15,7 @@ It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB o
 | ArkOS (ArkOS4Clone) | Runs: R36S (Rockchip RK3326, Mali-G31, 1 GB), 640 × 480. Walked in eight places and used the menus by script, then with its own buttons and sticks. Started by hand with its menu stopped, not from its list, and without voices and music, for which its card had no room |
 | muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix and others with PortMaster | Made for them, not started there yet |
 
-The version for OpenSK-Vita 1.2.0 has only run on the RG34XX SP so far. What is said here about the RG DS and the R36S was seen and measured with the one before, for 1.1.1.
+The version for OpenSK-Vita 1.3.0 has run on the RG34XX SP. What is said here about the RG DS and the R36S was seen and measured with an earlier version.
 
 What to expect of the chips:
 
@@ -47,6 +47,7 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 - `gles/kes_pad.c`: Xbox buttons, in play, in the menus and on the pictures of buttons; PlayStation's as a choice.
 - `gles/kes_*.c`: screen, buttons, sound and the few system calls the program uses, through SDL2. EGL and OpenGL ES are looked up when the program starts, and only old names of glibc are used, so that one file fits every system.
 - `gles/include/psp2/`: declarations of just those calls, written for this project. No Vita SDK is needed.
+- `gles/kes_phys.inc.h`: loose things can rest on a person's head and block what they see, as in the original, and come loose again once they walk off; the camera sits further back and behind the player with a weapon out, as the game's own settings ask for.
 - `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, menus and letters in finer pixels (they are drawn twice as large as on a Vita), loose things that do not sink into tables, and what can be seen from where in the walled cities.
 - `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four.
 
@@ -68,6 +69,8 @@ What it does to stay there: tiny things in the distance are left out, the world 
 
 Walking in eight of those saved games, at 640 × 480, with the version before: 39.1 fps on average on the RG DS, the lowest two or three seconds 35; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 40 on the RG DS and the RG34XX SP.
 
+Checked again briefly for 1.3.0, on the RG34XX SP: 39.0 fps on average over twelve of the same saved games, walking, against 39.1 before.
+
 The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. So the first start builds those of most places before the game begins, behind a bar that shows how far it is: a minute and three quarters on the RG34XX SP. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
 
 ## What was tried
@@ -79,11 +82,11 @@ On the RG34XX SP: new game up to the roll call in Helgen, making a character, wa
 On Linux or WSL with Bash, CMake 3.20+, Ninja, Python 3 and the GNU AArch64 cross compiler. `SYSROOT` is a folder with `include/{EGL,GLES3,KHR,SDL2}` and any ARM64 `libSDL2.so` in `lib/`.
 
 ```bash
-git clone --depth 1 --branch v1.2.0 https://github.com/j-w-i/OpenSK-Vita.git engine
+git clone --depth 1 --branch v1.3.0 https://github.com/j-w-i/OpenSK-Vita.git engine
 bash build_gles.sh engine SYSROOT build            # -> build/opensk
 ```
 
-Convert the data with upstream's converter ([its instructions](https://github.com/j-w-i/OpenSK-Vita/blob/v1.2.0/docs/INSTALL.md)), then what this port wants besides (`HOST` is the folder where upstream's tools were built, `SKYRIM` the game's `Data`), then the textures. This changes the files in place, so keep a copy or be ready to convert again; the folder is then for this port only.
+Convert the data with upstream's converter ([its instructions](https://github.com/j-w-i/OpenSK-Vita/blob/v1.3.0/docs/INSTALL.md)), then what this port wants besides (`HOST` is the folder where upstream's tools were built, `SKYRIM` the game's `Data`), then the textures. This changes the files in place, so keep a copy or be ready to convert again; the folder is then for this port only.
 
 ```bash
 bash tools/build_etc2.sh engine ETCPAK etc2        # ETCPAK: a checkout of github.com/wolfpld/etcpak

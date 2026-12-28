@@ -10,6 +10,7 @@
 
 u32 kes_hook_range_alloc(GfxRange *r, u32 size, u32 align, u32 *offset);
 void kes_hook_range_free(GfxRange *r, u32 node);
+void kes_hook_range_trim(GfxRange *r, u32 node, u32 size);
 
 const char *kes_detail(void) { /* what the engine leaves out to be in time (gfx_governor.h) */
     static char s[80];
@@ -46,15 +47,6 @@ unsigned kes_shadow_gap(void) {
     return gap ? (unsigned)gap : kes_cull_px() > 30.f || kes_quality_low() > 0.55f ? 2u : 1u; /* every second picture where time is short */
 }
 float kes_shine_px(void) { const float px = 2.5f * kes_cull_px(), least = 3.f + 7.f * kes_quality_low(); return px > least ? px : least; } /* 3: the engine's own limit */
-
-const char *kes_skinned(const char *vname) {
-    static const char *const k[][2] = {{"effect_v", "effect_skin_v"}, {"effect2_v", "effect2_skin_v"}, {"effect2_add_v", "effect2_add_skin_v"},
-                                       {"effect2_fit_v", "effect2_fit_skin_v"}, {"effect2_pal_v", "effect2_pal_skin_v"}};
-    if (!strncmp(vname, "effect", 6))
-        for (unsigned i = 0; i < sizeof k / sizeof *k; i++)
-            if (!strcmp(vname, k[i][0])) return k[i][1];
-    return vname;
-}
 
 /* KES_BANDS="600,1500,4000": where the bands of kes_band end, at most 7; 0: none, the Vita's order */
 static float s_band[8];
@@ -96,4 +88,11 @@ void kes_hook_range_free(GfxRange *r, u32 node) {
     u8 *base = node != GFX_NONE && node < r->node_cap && r->nodes[node].used == 1u ? range_base(r) : NULL;
     if (base) kes_note_free(base + r->nodes[node].offset, r->nodes[node].size);
     gfx_range_free(r, node);
+}
+
+void kes_hook_range_trim(GfxRange *r, u32 node, u32 size) { /* a block's end is given back: something else will lie there */
+    u8 *base = node != GFX_NONE && node < r->node_cap && r->nodes[node].used == 1u ? range_base(r) : NULL;
+    const u32 had = base ? r->nodes[node].size : 0;
+    gfx_range_trim(r, node, size);
+    if (base && r->nodes[node].size < had) kes_note_free(base + r->nodes[node].offset + r->nodes[node].size, had - r->nodes[node].size);
 }

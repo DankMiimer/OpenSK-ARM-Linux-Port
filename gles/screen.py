@@ -5,7 +5,6 @@ which keeps its proportions and moves to the edges (kes_screen.h). A few lines s
 handhelds instead (kes_hooks.h); they are marked. Every line it changes has to be there exactly as often as said."""
 import argparse
 import pathlib
-import sys
 
 RATIO = "(960.f / 544.f)"
 END = None  # in place of a text to change: at the end of the file
@@ -21,10 +20,58 @@ FILES = {
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
     "app/app.c": [
-        # the abilities of creatures, SetScale (kes_rules.inc.h)
-        ("static void looks_reset(void) {\n", "static void kes_pair_reset(void); /* kes_rules_app.inc.h */\nstatic int kes_idle_target(u32 by, u32 idle, u32 who);\nstatic void kes_to_ground(f32 at[3]);\nstatic void looks_reset(void) {\n", 1),
-        ("    worn_reset();\n    visual_reset();\n", "    void kes_abilities_reset(void);\n    kes_abilities_reset();\n    kes_pair_reset();\n    worn_reset();\n    visual_reset();\n", 1),
+        # a bucket over somebody's head (kes_phys.inc.h)
+        ("static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\n",
+         "static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\nstatic int kes_los(void *who, const f32 from[3], const f32 to[3]);\n", 1),
+        ("(app_detects_player(wref) && app_stealth_los(NULL, eye, peye))", "(app_detects_player(wref) && kes_los((void *)&wref, eye, peye))", 1),
+        ("static int cb_quiet(void);\n/* tgm:", """int kes_phys_hides(const f32 from[3], const f32 to[3]);
+static int kes_los(void *who, const f32 from[3], const f32 to[3]) { /* as app_stealth_los, and nothing loose before the eyes */
+    f32 eye[3];
+    if (!app_stealth_los(NULL, from, to)) return 0;
+    if (!osk_actors_head(*(const u32 *)who, eye)) return 1;
+    eye[2] += 5.f;
+    return !kes_phys_hides(eye, to);
+}
+static int cb_quiet(void);
+/* tgm:""", 1),
+        ("        u32 nl = 0;\n        static struct { u32 ref; f32 pos[3]; } now[32];\n", "        u32 nl = 0, balls = 0;\n        f32 ball[24][4];\n        static struct { u32 ref; f32 pos[3]; } now[32];\n", 1),
+        ("            app_phys_char(as[i].pos, as[i].cap_radius, as[i].cap_height, v);\n", """            app_phys_char(as[i].pos, as[i].cap_radius, as[i].cap_height, v);
+            if (dx * dx + dy * dy < 800.f * 800.f && balls < 23 && osk_actors_head(as[i].ref_id, ball[balls])) {
+                const f32 s = as[i].cap_height / 128.f;
+                ball[balls][2] += 5.f * s, ball[balls][3] = 7.5f * s, balls++;
+                if (ball[balls - 1][2] - as[i].pos[2] > 80.f * s) /* upright: the chest */
+                    memcpy(ball[balls], ball[balls - 1], sizeof ball[0]), ball[balls][2] -= 34.f * s, ball[balls][3] = 14.f * s, balls++;
+            }
+""", 1),
+        ("        memcpy(last, now, sizeof(now[0]) * nl);\n        nlast = nl;\n", "        memcpy(last, now, sizeof(now[0]) * nl);\n        nlast = nl;\n        void kes_phys_heads(const f32 (*ball)[4], u32 n);\n        kes_phys_heads((const f32 (*)[4])ball, balls);\n", 1),
+        # SetScale, racks, feeding, the ride on Odahviing, gas and oil (kes_rules.inc.h, kes_rules_app.inc.h)
+        ("static void looks_reset(void) {\n", "static void kes_scenes_reset(void); /* kes_rules_app.inc.h */\nstatic int kes_mount_begin(u32 dragon);\nstatic void looks_reset(void) {\n", 1),
+        ("    worn_reset();\n    visual_reset();\n", "    kes_scenes_reset();\n    worn_reset();\n    visual_reset();\n", 1),
+        ("        const int two = ps_begin(ref, a, b);\n", "        const int two = a == 0x000EC6F9u && b == 0x14u ? kes_mount_begin(ref) : ps_begin(ref, a, b);\n", 1),
         (END, '#include "kes_rules_app.inc.h"\n', 1),
+        # a dragon's weight on the ground: dust, snow, grass (its script asks for it as its clips say when)
+        ("    case OSK_QDO_FIRE_WEAPON: return script_fire_weapon(ref, a, b);\n", "    case OSK_QDO_ACTOR_CAUSE: kes_cause(ref, a); return 1;\n    case OSK_QDO_FIRE_WEAPON: return script_fire_weapon(ref, a, b);\n", 1),
+        ("static int app_cell_travel(const char *name);\nstatic int script_do_world(", "static int app_cell_travel(const char *name);\nstatic void kes_feeds(u32 on, int vampire); /* kes_rules_app.inc.h */\nstatic void kes_cause(u32 thing, u32 who);\nstatic int script_do_world(", 1),
+        ("    case OSK_QDO_VAMPIRE_FEED:\n        if (pc) {\n            return 1; /* (PlayerVampireQuest.VampireFeed does the rest) */\n", "    case OSK_QDO_CANNIBAL: if (pc) kes_feeds(a, 0); return pc;\n    case OSK_QDO_VAMPIRE_FEED:\n        if (pc) {\n            kes_feeds(a, 1);\n            return 1; /* (PlayerVampireQuest.VampireFeed does the rest) */\n", 1),
+        ("            if (!strcmp(e, \"End_Tower_Smash\")) {\n",
+         "            if (!strcmp(e, \"DragonTakeoffEffect\") || !strcmp(e, \"DragonForcefulLandEffect\") || (!strncmp(e, \"Dragon\", 6) && strstr(e, \"AttackEffect\"))) {\n"
+         "                if (osk_quest_app_sys()) osk_quest_anim_event(osk_quest_app_sys(), ref, e);\n                return;\n            }\n"
+         "            if (!strcmp(e, \"End_Tower_Smash\")) {\n", 1),
+        ("    case OSK_DRAGON_EV_TAKEOFF: anim = \"DragonTakeoffEffect\"; if (qs) osk_quest_dragon_grounded(qs, ref, 0); break;\n",
+         "    case OSK_DRAGON_EV_TAKEOFF: OSK_LOGI(\"combat: dragon %08x takes off\", (unsigned)ref); if (qs) osk_quest_dragon_grounded(qs, ref, 0); return;\n"
+         "    case OSK_DRAGON_EV_CRASH_LAND: anim = \"DragonLandEffect\"; break;\n", 1),
+        # gas that somebody lit: it is their fire
+        ("static void app_on_explosion(u32 expl, const f32 pos[3], u32 by);\n", "static void app_on_explosion(u32 expl, const f32 pos[3], u32 by);\nstatic u32 kes_caused(u32 thing, u32 but); /* kes_rules_app.inc.h */\nstatic void kes_blast(u32 expl, const OskRecExpl *e, const f32 pos[3], u32 by);\n", 1),
+        ("    app_phys_blast(pos, e.radius, e.force);\n    if (e.placed_object) hazard_made(0,", "    app_phys_blast(pos, e.radius, e.force);\n    kes_blast(expl, &e, pos, by);\n    if (e.placed_object) hazard_made(0,", 1),
+        ("        if (e.enchantment) s_script_caster = by, app_magic_enchant_strike(by, e.enchantment, hit[i], script_spell_hit);\n",
+         "        if (e.enchantment) s_script_caster = kes_caused(by, hit[i]), app_magic_enchant_strike(s_script_caster, e.enchantment, hit[i], script_spell_hit);\n", 1),
+        # up on Odahviing
+        ("            if (km_frame(pdt) || sit_frame(in, pdt)) {\n", "            if (km_frame(pdt) || kes_mount_frame(pdt) || sit_frame(in, pdt)) {\n", 1),
+        ("    km_body(&bf);\n", "    km_body(&bf);\n    kes_mount_body(&bf);\n", 1),
+        ("        km_camera(s_clock.real), ak_camera(", "        kes_mount_camera(), km_camera(s_clock.real), ak_camera(", 1),
+        ("static void km_body(OskBodyFrame *bf);\n", "static void km_body(OskBodyFrame *bf);\nstatic int kes_mount_frame(f32 dt); /* kes_rules_app.inc.h */\nstatic void kes_mount_body(OskBodyFrame *bf);\nstatic void kes_mount_camera(void);\nstatic int cb_quiet(void);\n", 1),
+        # no arrest while a scene has the player
+        ("    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active()) {\n        const OskHold hold", "    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active() && !cb_quiet()) {\n        const OskHold hold", 1),
         ("    bf.grounded = A.player.grounded || A.player.wedged;\n", "    bf.grounded = A.player.grounded || A.player.wedged || kes_placed;\n", 1),
         ("static int snap_to_ground(f32 pos[3]) {\n", "extern int kes_placed;\nstatic int snap_to_ground(f32 pos[3]) {\n", 1),
         ("    const f32 height = width * 9.f / 16.f, up = 8000.f,", "    const f32 height = width / kes_aspect(), up = 8000.f,", 1),
@@ -35,84 +82,58 @@ FILES = {
         ("    osk_body_update(&bf, pdt);\n", "    extern void kes_body_look(int around);\n    kes_body_look(!osk_dialogue_active());\n    osk_body_update(&bf, pdt);\n", 1),
         # people talk with each other (kes_talk.c)
         ("static void cb_voices(f32 dt, int quiet) {\n", "extern void kes_talk(u32 ref, f32 clock, f32 chance, f32 when);\nstatic void cb_voices(f32 dt, int quiet) {\n", 1),
-        # what somebody wears and holds now is what they fight with (kes_wear.h)
-        ("static void actors_frame(OskAppFrame *F, f32 dt) {\n",
-         "void kes_wear_step(f32 dt);\nu32 kes_wear_next(void);\nstatic void kes_wear_frame(f32 dt);\nstatic void actors_frame(OskAppFrame *F, f32 dt) {\n", 1),
-        ("    osk_actors_set_solid(solid_about(about) ? about : NULL);\n", "    osk_actors_set_solid(solid_about(about) ? about : NULL);\n    kes_wear_frame(dt);\n", 1),
-        ("/* The weapon leaves its hand (TESV.exe 0x6c9d10)", """static void kes_rules_frame(f32 dt);
-static void kes_pair_frame(f32 dt);
-static void kes_wear_frame(f32 dt) {
-    kes_rules_frame(dt);
-    kes_pair_frame(dt);
-    kes_wear_step(dt);
-    for (u32 ref; (ref = kes_wear_next()) != 0;) {
-        OskCombatant *c = osk_combatant_get(ref);
-        if (!c || c->flags & OSK_CBT_F_DEAD || c->brawls) continue;
-        c->def.shield = 0, c->def.shield_base_ar = 0.f, c->arms = 0;
-        cb_arm(c, 1);
-    }
-}
-/* The weapon leaves its hand (TESV.exe 0x6c9d10)""", 1),
+        ("static void actors_frame(OskAppFrame *F, f32 dt) {\n", "static void kes_rules_frame(f32 dt);\nstatic void actors_frame(OskAppFrame *F, f32 dt) {\n", 1),
+        ("    osk_actors_set_solid(solid_about(about) ? about : NULL);\n", "    osk_actors_set_solid(solid_about(about) ? about : NULL);\n    kes_rules_frame(dt);\n", 1),
+        # what scripts dress people in (kes_outfit.inc.h)
+        ("static struct { u32 ref; u8 rearms; } s_dress[8];\n", "static struct { u32 ref; u8 rearms; } s_dress[32];\n", 1),
+        ("    case OSK_QDO_BODY: osk_actors_body_changed(ref); return 1;\n",
+         "    case OSK_QDO_BODY: {\n        int kes_undressed(u32 ref);\n        osk_actors_body_changed(ref);\n        if (kes_undressed(ref)) dress_later(ref);\n        return 1;\n    }\n", 1),
         ("static void loot_extra(u32 ref, OskInventory *inv, u32 *seed) {\n    OskQuestSys *qs = osk_quest_app_sys();\n    const OskRecLookup *t = ui_tab(\"UALI\");\n    if (!qs || !ref || ref == 0x14u) return;\n",
          "void kes_outfit_into(u32 ref, OskInventory *inv, u32 old, u32 now);\nstatic void loot_extra(u32 ref, OskInventory *inv, u32 *seed) {\n    OskQuestSys *qs = osk_quest_app_sys();\n"
          "    const OskRecLookup *t = ui_tab(\"UALI\");\n    if (!qs || !ref || ref == 0x14u) return;\n"
          "    if (osk_quest_actor_outfit(qs, ref, 0)) kes_outfit_into(ref, inv, 0, osk_quest_actor_outfit(qs, ref, 0));\n", 1),
-        # ash piles (kes_rules.inc.h): searched in place of the body
         # whom a stray spell strikes: it strikes back like one struck by a stray blade, unless they are friends (kes_rules.inc.h)
         ("    if (e->hostile && by && by->foe == c->ref_id && !c->foe) c->foe = e->caster,",
          "    int kes_takes_ill(OskQuestSys *qs, u32 struck, u32 by);\n"
          "    if (e->hostile && by && !c->foe && (by->foe == c->ref_id || (by->foe && e->damage > 0.f && kes_takes_ill(qs, c->ref_id, e->caster)))) c->foe = e->caster,", 1),
-        ("    case OSK_QDO_ALPHA: /* Actor.SetAlpha(f[0], a = fade) */\n",
-         """    case OSK_QDO_PLAY_IDLE_TARGET: /* two in one animation (kes_rules_app.inc.h) */
-        return kes_idle_target(ref, a, (u32)b);
-    case OSK_QDO_ASH_PILE: { /* where the body lies, on the ground */
-        int kes_ash_pile(OskQuestSys *qs, u32 body, u32 base, const f32 pos[3], f32 heading);
-        f32 at[3], h = 0.f;
-        if (pc || !osk_actors_position(ref, at, &h)) return 0;
-        kes_to_ground(at);
-        const int made = kes_ash_pile(osk_quest_app_sys(), ref, a, at, h);
-        OSK_LOGI("app: %08x turns to ash (%08x) at %.0f %.0f %.0f: %d", (unsigned)ref, (unsigned)a, (double)at[0], (double)at[1], (double)at[2], made);
-        return made;
-    }
-    case OSK_QDO_ALPHA: /* Actor.SetAlpha(f[0], a = fade) */
-""", 1),
-        ("        osk_actors_forget_dead(ref);\n        osk_loot_forget(ref);\n        return 1;\n",
-         "        void kes_ash_gone(OskQuestSys *qs, u32 body);\n        if (osk_quest_actor_state(osk_quest_app_sys(), ref) & OSK_QAS_ASH_PILE) kes_ash_gone(osk_quest_app_sys(), ref), osk_actors_set_alpha(ref, 1.f, 0.f);\n"
-         "        osk_actors_forget_dead(ref);\n        osk_loot_forget(ref);\n        return 1;\n", 1),
-        ("    else if (t->type == OSK_WTARGET_CORPSE) {\n        if (!app_person_name(",
-         "    else if (t->type == OSK_WTARGET_CORPSE) {\n        int kes_ash_name(OskQuestSys *qs, u32 body, char *out, u32 cap);\n"
-         "        if (kes_ash_name(osk_quest_app_sys(), t->ref, out, cap)) return;\n        if (!app_person_name(", 1),
-        # the console's additem, removeitem and removeallitems for others than the player too
-        ("static int con_add_item(void *u, u32 ref, u32 form, s32 count) {\n    (void)u;\n    if (!con_is_player(ref)) return 0;\n",
-         """static int con_add_item(void *u, u32 ref, u32 form, s32 count) {
-    (void)u;
-    if (!con_is_player(ref)) {
-        OskInventory *c = things_of(ref, 1);
-        u32 seed = osk_loot_seed(ref) ^ form ^ A.frame_index;
-        if (!c) return 0;
-        if (!form) osk_inv_clear(c);
-        else if (count > 0) items_unlist(form, count, &seed, c, 0);
-        else if (osk_inv_remove(c, form, -count) <= 0) return 0;
-        osk_loot_touch(ref);
-        return 1;
-    }
-""", 1),
-        # followers go on tiptoe with the player (OpenSK-Vita issue #183); on the alert is weapon in hand (Actor.SetAlert)
-        ("        ad.drawn = d[i].drawn && !ad.unarmed;\n        ad.sneaks = d[i].sneaks != 0;\n",
-         "        ad.drawn = (d[i].drawn || osk_quest_actor_state(qs, d[i].ref) & OSK_QAS_ALERT) && !ad.unarmed;\n"
-         "        ad.sneaks = d[i].sneaks != 0 || (A.player.sneaking && osk_quest_is_teammate(qs, d[i].ref));\n", 1),
+        # on the alert is weapon in hand (Actor.SetAlert)
+        ("        ad.drawn = d[i].drawn && !ad.unarmed;\n", "        ad.drawn = (d[i].drawn || osk_quest_actor_state(qs, d[i].ref) & OSK_QAS_ALERT) && !ad.unarmed;\n", 1),
         ("    f32 near = 150.f + CB.caps[i].radius;\n", "    kes_talk(ref, CB.clock, cb_rand(), cb_rand());\n    f32 near = 150.f + CB.caps[i].radius;\n", 1),
     ],
     "app/app_visual.inc.h": [ # a crypt full of draugr: eyes, and the rest
-        ("#define VISUAL_MAX 24u\n", "#define VISUAL_MAX 48u\nstatic u32 kes_art_node(u64 model); /* kes_rules_app.inc.h */\n", 1),
-        ("model ? osk_body_clips_node(model) : 0;", "model ? kes_art_node(model) : 0;", 1),
         ("u32 ref[64], rfct[64], target[64];\n        f32 left[64], at[3];", "static u32 ref[256], rfct[256], target[256];\n        static f32 left[256];\n        f32 at[3];", 1),
         ("osk_quest_visuals(qs, ref, rfct, target, left, 64);", "osk_quest_visuals(qs, ref, rfct, target, left, 256);", 1),
     ],
-    "app/app_script_placed.inc.h": [ # an ash pile is searched through its body
-        ("static u32 spl_activators(const f32 pos[3], f32 radius, OskQuestWorldActi *out, u32 n, u32 cap) {\n",
-         "int kes_is_ash(u32 base);\nstatic u32 spl_activators(const f32 pos[3], f32 radius, OskQuestWorldActi *out, u32 n, u32 cap) {\n", 1),
-        ("        if (!p->t.ref || p->type || d[0] * d[0]", "        if (!p->t.ref || p->type || kes_is_ash(p->t.base) || d[0] * d[0]", 1),
+    "world/world_prop_pad.h": [ # the rest of the models that are a zone themselves: gas and spilt oil, the beehives of Goldenglow, a forge's fire
+        ("static const OskPropPad kOskPropPad[] = {\n", "#define KES_PAD_FIRE 4 /* it catches fire (kes_rules_app.inc.h) */\nstatic const OskPropPad kOskPropPad[] = {\n"
+         "    {\"clutter/beehive/beehive01.nif\", {-115.0f, -115.0f, 77.0f}, {115.0f, 115.0f, 307.0f}, KES_PAD_FIRE},\n"
+         "    {\"effects/fxgastrap01.nif\", {-128.0f, -128.0f, -128.0f}, {128.0f, 128.0f, 128.0f}, KES_PAD_FIRE},\n"
+         "    {\"furniture/blacksmithforgemarker.nif\", {80.4f, 24.3f, -28.0f}, {172.3f, 116.2f, 92.0f}, 0},\n"
+         "    {\"furniture/blacksmithforgemarkerwr.nif\", {80.4f, 24.3f, -28.0f}, {172.3f, 116.2f, 92.0f}, 0},\n"
+         "    {\"traps/oiltrappuddle01/oiltrappuddle01.nif\", {-64.0f, -64.0f, 0.0f}, {64.0f, 64.0f, 14.0f}, KES_PAD_FIRE},\n", 1),
+    ],
+    "app/app_props.inc.h": [ # (they have their scripts when something comes to them; the test player walks through oil)
+        ("p->pad->kind == OSK_PROP_PAD_THINGS || dx * dx", "p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == KES_PAD_FIRE || dx * dx", 1),
+        ("!(a.flags & OSK_DOORF_SCRIPTED) : !osk_prop_pad_find(mesh) &&", "!(a.flags & OSK_DOORF_SCRIPTED) : !(osk_prop_pad_find(mesh) && osk_prop_pad_find(mesh)->kind != KES_PAD_FIRE) &&", 1),
+    ],
+    "app/app_magic.c": [ # what a spell shows on whoever it strikes (kes_hits.inc.h)
+        ('#include "app/fx_art.h"\n', '#include "app/fx_art.h"\n#include "actor/body_clips.h"\n#include "kes_parts.h"\n'
+         'static int kes_rite(const OskMagicSpell *s, u32 what, int fired);\nstatic void kes_rite_over(void), kes_hits_frame(f32 dt);\nint kes_hit_shown(u32 target, u64 model);\nvoid kes_hits_reset(void);\nstatic void kes_spells_pass(void);\n'
+         'void kes_spell_passes(const f32 p0[3], const f32 p1[3], f32 r, u32 by, const OskMagicSpell *s); /* kes_rules_app.inc.h */\n', 1),
+        ("            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos);\n        }\n",
+         "            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos), kes_spell_passes(flew[i] ? was[i] : p->origin, p->pos, 10.f, p->caster, p->spell);\n        }\n    kes_spells_pass();\n", 1),
+        ("        if (!h && out && both && s->art_body && osk_body_effects_xform(hw)) art_cast(", "        if (!h && out && both && s->art_body && kes_rite(s, what, fired)) art_release(&MA.body);\n"
+         "        else if (!h) kes_rite_over();\n        if (!h && out && both && s->art_body && !kes_art_pieces(s->art_body) && osk_body_effects_xform(hw)) art_cast(", 1),
+        ("            m->hand[c->dual ? 0 : h].fired != MA.prev_fired[h] && !(c->dual && h == 1)) {", "            m->hand[c->dual ? 0 : h].fired != MA.prev_fired[h] && !(c->dual && h == 1) && !kes_hit_shown(0, s->art_hit)) {", 1),
+        ("    npc_art_frame(M.last_wdt);\n", "    npc_art_frame(M.last_wdt);\n    kes_hits_frame(M.last_wdt);\n", 1),
+        ("void app_magic_load(const OskSaveImage *img) {\n    if (!M.ok) return;\n", "void app_magic_load(const OskSaveImage *img) {\n    if (!M.ok) return;\n    kes_hits_reset();\n", 1),
+        (END, '#include "kes_hits.inc.h"\n', 1),
+    ],
+    "magic/magic.c": [ # the glow of an effect that is not to persist plays once, instead of for as long as the effect lasts
+        ("static void put_shader(OskMagic *m,", "f32 kes_shader_once(u32 efsh);\nvoid kes_spell_shows(u32 target, const OskMagicSpell *s, const OskMagicEffect *e, u32 caster, f32 lasts, int held);\nstatic void put_shader(OskMagic *m,", 1),
+        ("put_shader(m, id, e->hit_shader, !fire_forget ? 0.3f : shown > 1.f ? shown : 1.f);\n            }\n",
+         "put_shader(m, id, e->hit_shader, !fire_forget ? 0.3f : e->flags & OSK_MGEF_F_FX_PERSIST ? (shown > 1.f ? shown : 1.f) : kes_shader_once(e->hit_shader));\n            }\n"
+         "            kes_spell_shows(id, s, e, caster_id, shown, !fire_forget);\n", 1),
     ],
     "app/app_grab.inc.h": [ # what is lifted stays in the hand when the button is let go, until it is pressed again: a thumb cannot do both
         ("    u8 asked, corpse; ", "    u8 kept;\n    u8 asked, corpse; ", 1),
@@ -127,9 +148,6 @@ static void kes_wear_frame(f32 dt) {
         ("    osk_gfx_set_pacing(cfg->pacing);\n", "    osk_gfx_set_pacing(cfg->pacing);\n    kes_mode((int)cfg->vblank_interval);\n", 1), # settings: Graphics Mode
         ("static const u16 k_res[GFX_RES_COUNT][2]", "static u16 k_res[GFX_RES_COUNT][2]", 1),
         ("static u32 res_index(u32 w, u32 h) {\n", "static u32 res_index(u32 w, u32 h) {\n    if (kes_size_is(w, h)) { k_res[3][0] = (u16)w, k_res[3][1] = (u16)h; return 3; }\n", 1),
-        # not the shape: pictures stay on the GPU, the light of one is read from a buffer (kes_light)
-        (" || (!busy && (d->frame & 1u))) return;\n    const u32 *px = (const u32 *)d->address;\n", ") return;\n    const u32 *px = kes_light(&phase, busy);\n    if (!px) return;\n", 1),
-        ("vld1q_u32(px + y * d->pitch + x)", "vld1q_u32(px + k * OSK_LUMA_RUN)", 1),
         ("{ return atomic_exchange_explicit(&s_flip_late_us, -1, memory_order_relaxed); }", "{ return kes_late(); }", 1), # whether there is time left
         ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_done();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
     ],
@@ -203,7 +221,6 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "    f32 far_k = (SHINE_FAR - (sqrtf(d2) - r)) * (1.0f / 300.0f); /* its nearest side */\n"
          "    const f32 px_k = (r * view->proj[5] * (GFX_H * 0.5f) / (sqrtf(d2) * kes_shine_px()) - 1.0f) * 4.0f;\n"
          "    if (px_k < far_k) far_k = px_k;\n", 1),
-        ("(u8)full, full != 255u ? 255u : 0u};", "(u8)full, full != 255u ? 1u : 0u};", 1), # half gone is half as bright, not 127 times
         # not the shape either: solid things near ones first (kes_band)
         ("        } else if (c->at_bands && pass == OSK_PASS_ALPHA_TEST) {\n",
          "        } else if (pass == OSK_PASS_OPAQUE && kes_bands()) {\n"
@@ -251,7 +268,9 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
         ("    memset(s_shade_ub, 0, sizeof s_shade_ub);", "    kes_arm_begin(view);\n    memset(s_shade_ub, 0, sizeof s_shade_ub);", 1),
     ],
     "app/fx_art.c": [ # a glow is not drawn nearer the eye where it can fade out before what is behind it (cg2essl.py, kes_fade)
-        ("#define ART_MAX 48\n", "#define ART_MAX 80\n", 1),
+        ("#define ART_MAX 48\n", "#define ART_MAX 160\n", 1),
+        ("#define CASTS 24 ", "#define CASTS 64 ", 1),
+        (END, '#include "kes_parts.inc.h"\n', 1),
         ("    if (!(l > 1.f)) return;\n    const f32 p = 0.35f", "    int kes_soft(void);\n    if (!(l > 1.f) || kes_soft()) return;\n    const f32 p = 0.35f", 1),
     ],
     "gfx/vita/gfx_resource.c": [ # nor this: the driver is told which vertices a mesh's indices use (range_of)
@@ -282,6 +301,16 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "            if (a_mob) shift_prev(a, Ra, r, n, lp0);\n            if (b_mob) shift_prev(b, Rb, rb, m, lp0);\n        }\n"
          "        if (a_mob) shift(a, Ra, r, n, lam);\n        else if (!a->awake && !a->keyframed && deep > 1.f) wake_with_contacts(a, dt);\n", 1),
         ("        } else if (!b->awake && !b->keyframed && depth > 1.f) {\n", "        } else if (!b->awake && !b->keyframed && deep > 1.f) {\n", 1),
+        # a round hollow thing has more than eight pieces: a bucket eleven, a kettle seventeen (tools/extras.sh)
+        ("    u32 pfirst[8], pcount[8], npc = 1u;\n", "    u32 pfirst[24], pcount[24], npc = 1u;\n", 1),
+        ("        for (u32 g = 0; g < bn && npc < 8u;) {\n", "        for (u32 g = 0; g < bn && npc < 24u;) {\n", 1),
+        # people who stand still stop loose things, too, and those hide what is behind them (kes_phys.inc.h)
+        ("static void contacts(Body *b, f32 h, u32 pass) {\n", "#include \"kes_phys.inc.h\"\nstatic void contacts(Body *b, f32 h, u32 pass) {\n", 1),
+        ("        /* Pass 2: body-world static contacts for ALL awake bodies", "        if (s_kes_balls) kes_heads_push(dt, h);\n        /* Pass 2: body-world static contacts for ALL awake bodies", 1),
+    ],
+    "app/app_detect.inc.h": [
+        ("osk_stealth_line(&s_detect.gmst, &h, &w, app_stealth_los, NULL, &view);\n                    score", "osk_stealth_line(&s_detect.gmst, &h, &w, kes_los, (void *)&as[i].ref_id, &view);\n                    score", 1),
+        ("    const int line = osk_stealth_line(&s_detect.gmst, &h, &w, app_stealth_los, NULL, &view);\n", "    const int line = osk_stealth_line(&s_detect.gmst, &h, &w, kes_los, (void *)&a.ref_id, &view);\n", 1),
     ],
     "game/player.c": [ # who is put somewhere stands there, and does not fall out of the loading screen
         ("void osk_player_place(", "int kes_placed; /* 1: put here (a load, a door), 2: and no ground below him; he stands until he really falls */\nvoid osk_player_place(", 1),
@@ -341,13 +370,25 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "        const int hop = off < 0.7f && b->fall_peak_z - b->pos[2] < 100.f * m->scale && !b->in_jump && !b->swimming;\n"
          "        m->grounded = b->grounded || hop, m->swimming = b->swimming;\n", 1),
     ],
-    "gfx/vita/gfx_program.c": [ # nor this: effect shaders on what a body wears move with it (kes_skinned)
-        ("int gfx_program_get(const char *vname, const char *fname, int layout, int blend) {\n",
-         "int gfx_program_get(const char *vname, const char *fname, int layout, int blend) {\n    if (layout == GFX_VL_SKINNED) vname = kes_skinned(vname);\n", 1),
+    # the game's own numbers (TESV.exe): how much quieter others speak than who is talked to, and how fast one room's echo becomes the next's
+    "audio/audio.c": [
+        ("    a->reverb_transition_sec = 2.0f; ", "    a->reverb_transition_sec = 0.5f; ", 1),
+        ("powf(10.0f, -6.0f / 20.0f); /* fNonHighlightSpeechAtten", "powf(10.0f, -12.0f / 20.0f); /* fNonHighlightSpeechAtten", 1),
     ],
-    "game/camera.c": [("tan_y * s->aspect", "tan_y * kes_aspect()", 1)],
+    "audio/soundscape.c": [("#define SS_DEFAULT_REVERB_TRANS 2.0f", "#define SS_DEFAULT_REVERB_TRANS 0.5f", 1),
+        # (these two from the Skyrim.ini the game comes with)
+        ("#define SS_MENU_FADE_IN 0.5f ", "#define SS_MENU_FADE_IN 1.0f ", 1), ("#define SS_MENU_FADE_OUT 0.5f ", "#define SS_MENU_FADE_OUT 3.0f ", 1)],
+    "game/camera.c": [("tan_y * s->aspect", "tan_y * kes_aspect()", 1),
+        # with a weapon out it goes behind him, higher and farther off (TESV.exe fOverShoulderCombatPosX 0, PosZ 20, AddY -100, fShoulderDollySpeed 3)
+        ("    if (c->mode == OSK_CAMERA_FIRST) {\n        gm_copy(c->pos, pivot);\n",
+         "    static f32 out;\n    out += ((player->weapon_drawn && !c->sitting ? 1.f : 0.f) - out) * (1.f - expf(-3.f * dt));\n"
+         "    if (c->mode == OSK_CAMERA_FIRST) {\n        gm_copy(c->pos, pivot);\n", 1),
+        ("    behind(c, pivot, s->shoulder_x, s->shoulder_z, c->zoom, w, dt);\n",
+         "    behind(c, pivot, s->shoulder_x * (1.f - out), s->shoulder_z + (20.f - s->shoulder_z) * out, c->zoom + 100.f * out, w, dt);\n", 1)],
     "app/mover_shadows.c": [("wd = h * 960.f / 544.f", "wd = h * kes_aspect()", 1)],
     "fx/particles.c": [(RATIO, "kes_aspect()", 3)],
+    "gfx/gxmcheck/gxc_programs.c": [("#define PROGRAMS 1024u", "#define PROGRAMS 2048u", 1)], # 1.3.0 has 1041
+    "gfx/vita/gfx_program.c": [("static Registered s_reg[1024];", "static Registered s_reg[2048];", 1)],
     "gfx/vita/gfx_weather.c": [("(f32)GFX_W / (f32)GFX_H", "kes_aspect()", 1)],
     "gfx/vita/gfx_post.c": [("h * (f32)GFX_H / (f32)GFX_W", "h / kes_aspect()", 1)],
     "swf/swf_lib.c": [ # what a menu sees of its stage
@@ -393,11 +434,6 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "    for (u32 i = p->h[7]; i-- > 0;) /* the main movie's own exports come last */\n", 1),
     ],
     "ui/ui_swf.c": [
-        # a menu whose pictures found no room was gone until the next start, and with it the way to a lower Graphics Quality: another try later
-        ("void osk_ui_swf_tick(void) {\n", "static int s_kes_lost = -1;\nstatic u64 s_kes_lost_at;\nvoid osk_ui_swf_tick(void) {\n"
-         "    if (s_kes_lost >= 0 && on_screen() == OSK_UI_NONE && osk_time_us() - s_kes_lost_at > 3000000u) L.missing[s_kes_lost] = 0, s_kes_lost = -1;\n", 1),
-        ("/* 1 = playing, 0 = still loading, -1 = the file is no good */\n", "static int s_kes_lost;\nstatic u64 s_kes_lost_at;\n/* 1 = playing, 0 = still loading, -1 = the file is no good */\n", 1),
-        ("cannot be used, built-in menu\", k_menus[m].file);\n        L.missing[m] = 1;\n", "cannot be used, built-in menu\", k_menus[m].file);\n        L.missing[m] = 1, s_kes_lost = m, s_kes_lost_at = osk_time_us();\n", 1),
         ("    W.p = swf_open(M.pak, M.size, request, NULL);\n    if (!W.p) return -1;\n    W.menu->open();\n",
          "    kes_ui_movie(k_menus[M.cur].file);\n    W.p = swf_open(M.pak, M.size, request, NULL);\n"
          "    if (!W.p) return kes_ui_movie(NULL), -1;\n    W.menu->open();\n    kes_ui_fit(W.p, k_menus[M.cur].file);\n    kes_ui_movie(NULL);\n", 1),
@@ -495,7 +531,17 @@ void osk_dialogue_activated(u32 actor) { D.activated = actor; }
         ("clampf(hud, 1.f, OSK_HUD_SCALE_MAX)", "clampf(hud * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
         ("clampf(subtitles, 1.f, OSK_HUD_SUBTITLE_SCALE_MAX)", "clampf(subtitles * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SUBTITLE_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
     ],
-    "actor/actor.c": [ # nor this: only the middle of a horse was stopped by walls, its hindquarters went through
+    "actor/actor.c": [
+        # a dragon beats with the wing on that side, by its own clips, which upstream did not have (tools/extras.sh)
+        ("       CLIP_D_TINHALE, CLIP_D_TFLAME, /*", "       CLIP_D_TINHALE, CLIP_D_TFLAME, CLIP_D_WINGL, CLIP_D_WINGR, /*", 1),
+        ("    OSK_DRAGON_CLIP_TOWER_INHALE, OSK_DRAGON_CLIP_TOWER_FLAME};\n",
+         "    OSK_DRAGON_CLIP_TOWER_INHALE, OSK_DRAGON_CLIP_TOWER_FLAME, OSK_AS_P(\"dragon\", \"ground_wingswipeleft.hkx\"), OSK_AS_P(\"dragon\", \"ground_wingswiperight.hkx\")};\n", 1),
+        ("        const int c = tail ? CLIP_D_TAIL : CLIP_D_LAND;\n",
+         "        if (!tail && a->d_sub == 0 && S->have[CLIP_D_WINGL] && S->have[CLIP_D_WINGR])\n"
+         "            a->d_sub = sinf(a->heading) * (T[1] - a->pos[1]) - cosf(a->heading) * (T[0] - a->pos[0]) > 0.f ? 2 : 3;\n"
+         "        const int own = !tail && a->d_sub >= 2, c = tail ? CLIP_D_TAIL : own ? (a->d_sub == 2 ? CLIP_D_WINGL : CLIP_D_WINGR) : CLIP_D_LAND;\n", 1),
+        ("        const f32 hit_t = tail ? dur * 0.5f : dur * 0.78f;\n", "        const f32 hit_t = tail ? dur * 0.525f : own ? 0.2333f : dur * 0.78f;\n", 1),
+        # nor this: only the middle of a horse was stopped by walls, its hindquarters went through
         ("static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {\n", """/* Head and tail of a long beast: what a wall behind it covers, it steps forward, if there is room, and the other way round. */
 static void off_the_wall(Actor *a, const OskCollisionWorld *col, const OskBody *o, f32 dt) {
     const f32 fwd[3] = {sinf(o->heading), cosf(o->heading), 0.f}, back[3] = {-fwd[0], -fwd[1], 0.f}, len = o->half_len + o->radius;
@@ -525,20 +571,34 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
     }
     if (n < 2) return 0;
     const u32 pairs = osk_bodies_separate(""", 1),
-        # people wear what they have (kes_wear.h)
-        ("    u8 dressed;                    /* by the game: G.persons */\n",
-         "    u8 dressed;                    /* by the game: G.persons */\n    u8 kes_changed, kes_tell;      /* KES_WEAR_*: once not as their record has it; what is on its way to the hand */\n    u32 kes_wear;                  /* kes_wear_mark of what they wear */\n", 1),
-        ("        if (G.actors[i].active && G.actors[i].ref_id == ref_id) { body_state(&G.actors[i]); return; }\n",
-         "        if (G.actors[i].active && G.actors[i].ref_id == ref_id) { G.actors[i].kes_wear = 0; body_state(&G.actors[i]); return; }\n", 1),
-        (END, '#include "kes_wear_actor.inc.h"\n', 1),
+        (END, '#include "kes_actor.inc.h"\n', 1),
     ],
-    # people wear what they have, and what a script gives them (kes_wear.h)
-    "inventory/loot.c": [(END, '#include "kes_wear_loot.inc.h"\n', 1)],
-    "inventory/dress.c": [(END, '#include "kes_wear_dress.inc.h"\n', 1)],
+    # what scripts dress people in, and mannequins (kes_outfit.inc.h)
+    "inventory/loot.c": [(END, """/* An outfit's pieces for somebody (kes_outfit.inc.h). */
+u32 kes_outfit_roll(u32 outfit, u32 ref, u32 level, u32 *form, u32 cap) {
+    const OskRecLookup *t = inv_tab(INV_TAB_OTFT);
+    OskRecOtft o;
+    u32 item[32], seed = osk_loot_seed(ref);
+    if (!t || !osk_rec_lookup_row(t, outfit, &o, sizeof o)) return 0;
+    const u32 n = osk_rec_lookup_list(t, o.items, 1, item, 32);
+    s_rolled.form = form, s_rolled.cap = cap, s_rolled.n = s_rolled.from = 0;
+    for (u32 i = 0; i < n; i++) osk_loot_add_entry(item[i], 1, &seed, level ? level : 1u, NULL);
+    s_rolled.form = NULL;
+    return s_rolled.n;
+}
+int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return s && s->kind == OSK_CONT_KIND_CORPSE; }
+""", 1)],
+    "inventory/dress.c": [
+        ("int osk_loot_dress(const OskDressWho *w, OskDress *o) {\n", "u32 kes_outfit_over(u32 ref, u32 level, u32 *form, u32 n, u32 at, u32 cap); /* kes_outfit.inc.h */\nint osk_loot_dress(const OskDressWho *w, OskDress *o) {\n", 1),
+        ("    u32 n = inv_roll_person(w->inventory, w->ref, w->level, form, ROLLED, &outfit);\n",
+         "    u32 n = inv_roll_person(w->inventory, w->ref, w->level, form, ROLLED, &outfit);\n    n = kes_outfit_over(w->ref, w->level, form, n, outfit, ROLLED);\n", 1),
+    ],
     "app/people.c": [
-        ("static void dress(u32 ref, const OskQuestPerson *p,", "u32 kes_wear_over(u32 ref, const OskDressWho *w, OskDress *d);\nstatic u32 dress(u32 ref, const OskQuestPerson *p,", 1),
-        ("    osk_loot_dress(&w, d);\n", "    osk_loot_dress(&w, d);\n    return kes_wear_over(ref, &w, d);\n", 1),
-        (END, '#include "kes_wear_people.inc.h"\n', 1),
+        ("static void dress(u32 ref, const OskQuestPerson *p,", "#define KES_MANNEQUIN_RACE 0x0010760Au\nstatic int kes_redressed(u32 ref); /* kes_outfit.inc.h */\nstatic void dress(u32 ref, const OskQuestPerson *p,", 1),
+        ("(u8)left, gift, gifts, (u8)follows(ref)};", "(u8)left, gift, gifts, (u8)(follows(ref) || (b && b->race == KES_MANNEQUIN_RACE))};", 1),
+        ("(!left && !other && !given(ref, gift))", "(!left && !other && !given(ref, gift) && !kes_redressed(ref))", 1),
+        ("    if (!open && !other && !d.missing && !d.gained) return 0;\n", "    if (!open && !other && !d.missing && !d.gained && !kes_redressed(ref)) return 0;\n", 1),
+        (END, '#include "kes_outfit.inc.h"\n', 1),
     ],
     "quest/quest_natives.c": [ # Actor.SetOutfit
         ("static int a_set_outfit(OskScriptCall *c, void *u) {\n", "void kes_outfit_set(u32 ref, u32 old, u32 now);\nstatic int a_set_outfit(OskScriptCall *c, void *u) {\n", 1),
@@ -546,11 +606,10 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "        const u32 old = osk_quest_actor_outfit(qs, actor, 0);\n        u32 *v = osk_q_kv(qs, KV_OUTFIT, actor, sleep ? 1u : 0u, 1);\n        if (v) *v = outfit;\n"
          "        if (!sleep) kes_outfit_set(actor, old, outfit);\n", 1),
     ],
-    "quest/quest_ai.c": [ # the scripts of abilities (kes_rules_ai.inc.h)
-        ("void osk_q_effect_event(OskQuestSys *qs, u32 ref, u32 name, const OskScriptValue *args, u32 argc) {\n    if (!ref || name == OSK_SCR_NONE) return;\n",
-         "static void kes_ability_event(OskQuestSys *qs, u32 ref, u32 name, const OskScriptValue *args, u32 argc);\n"
-         "void osk_q_effect_event(OskQuestSys *qs, u32 ref, u32 name, const OskScriptValue *args, u32 argc) {\n    if (!ref || name == OSK_SCR_NONE) return;\n"
-         "    kes_ability_event(qs, ref, name, args, argc);\n", 1),
+    "quest/quest_ai.c": [
+        # what breaks goes off, when its stage has an explosion: gas, oil, a lamp, a web (gles/kes_rules_app.inc.h)
+        ("    if (d->stage[st].flags & OSK_DESTF_DISABLE) osk_q_set_disabled(qs, ref, 1);\n", "    if (&kes_on_break) kes_on_break(ref, osk_q_ref_base(qs, ref), st);\n    if (d->stage[st].flags & OSK_DESTF_DISABLE) osk_q_set_disabled(qs, ref, 1);\n", 1),
+        ("static u32 dest_first(const OskRecDest *d) {", "extern void (*const kes_on_break)(u32 ref, u32 base, u32 stage) __attribute__((weak));\nstatic u32 dest_first(const OskRecDest *d) {", 1),
         ("void osk_q_spell_lands(OskQuestSys *qs, u32 caster, u32 spell, u32 target) {\n",
          "static f32 kes_spell_lasts(OskQuestSys *qs, u32 spell, u32 mgef);\nvoid osk_q_spell_lands(OskQuestSys *qs, u32 caster, u32 spell, u32 target) {\n", 1),
         ("    for (u32 i = 0; i < r->n; i++) osk_quest_magic_effect_applied(qs, target, caster, fx[i]);\n",
@@ -565,19 +624,12 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("    if (k) *k = o;\n    return done(c);\n}\n/* -- cells -- */\n",
          "    const u32 who = b && !ab(c, 1, 0) ? osk_q_unique_ref(qs, b) : 0, old = who ? osk_quest_actor_outfit(qs, who, 0) : 0;\n    if (k) *k = o;\n"
          "    if (who) kes_outfit_set(who, old, osk_quest_actor_outfit(qs, who, 0));\n    return done(c);\n}\n/* -- cells -- */\n", 1),
-        ("    act(qs, OSK_QDO_PLAY_IDLE_TARGET, a, idle, arg_of(qs, c, 1), NULL, 0, NULL);\n    osk_q_ai_anim_sent(qs, a);\n    return ret_b(c, 1);\n",
-         "    const int shown = act(qs, OSK_QDO_PLAY_IDLE_TARGET, a, idle, arg_of(qs, c, 1), NULL, 0, NULL);\n    osk_q_ai_anim_sent(qs, a);\n"
-         "    return ret_b(c, shown > 0 || idle != 0xF465Au); /* (the scenes that stab somebody kill them themselves when it could not be shown) */\n", 1),
         ("static int r_move_node(OskScriptCall *c, void *u) {\n", "static int kes_to_pivot(OskQuestSys *qs, u32 ref, u32 rack, const char *node); /* kes_rules.inc.h */\nstatic int r_move_node(OskScriptCall *c, void *u) {\n", 1),
         ("    if (ref && t && !act(qs, OSK_QDO_MOVE_TO_NODE,", "    if (ref && t && !kes_to_pivot(qs, ref, t, str_of(c, 1)) && !act(qs, OSK_QDO_MOVE_TO_NODE,", 1),
         (END, '#include "kes_rules.inc.h"\n', 1),
     ],
     "asset/resource.c": [
         ("        if (px && mats[i].normal_key && !(", "        if (px && !(", 1), # nor have the coarsest a normal map: a plain one will do (lodsnowpx_f in cg2essl.py)
-        # over its memory, one texture a try is made small again; the next try came 60 pictures later: seconds of blur
-        ("static u32 downgrade_lowest(f32 below, u32 need) {\n", "static u32 s_freed_at; /* R.frame + 1 when that last gave something back */\nstatic u32 downgrade_lowest(f32 below, u32 need) {\n", 1),
-        ("        freed += s->bytes - bytes;\n", "        freed += s->bytes - bytes;\n        s_freed_at = R.frame + 1u;\n", 1),
-        ("(R.frame + 1u - R.upg_stall_frame) < 60u;", "(R.frame + 1u - R.upg_stall_frame) < (s_freed_at == R.upg_stall_frame ? 2u : 60u);", 1),
     ],
     "ui/ui_swf_craft.c": [ # a pot, a rack or a smelter needs no skill: the movie's own sample figures stood there
         ("    if (!s || !osk_av_is_skill(craft.f.skill)) return;\n    char name[OSK_NAME_LEN];\n",
@@ -669,14 +721,6 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("(TextVertex){GFX_W, GFX_H, 1.f, 1.f, c, 0}", "(TextVertex){GFX_W, kes_ui_height(), 1.f, 1.f, c, 0}", 1),
     ],
 }
-
-# fixes by others, on top (adopted.py)
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from adopted import ADOPTED  # noqa: E402
-
-for _number, _who, _files in ADOPTED:
-    for _name, _changes in _files.items():
-        FILES.setdefault(_name, []).extend((old, new, 1) for old, new in _changes)
 
 
 def main():

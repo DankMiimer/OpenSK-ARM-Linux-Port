@@ -1,8 +1,5 @@
 /* The end of quest/quest_more.c: what scripts ask for and OpenSK-Vita noted, but nobody saw.
- *   ash piles       Actor.AttachAshPile (what fire and lightning leave, ghosts, dragon priests, the reanimated): the body vanished and
- *                   nothing lay there. The pile is a thing of its own; it is searched through the body, which is still there, unseen
- *   script wear     what Actor.EquipItem and UnequipItem did (kes_wear.h)
- *   abilities       what creatures are born with: glowing eyes, trails, powers
+ *   script wear     what Actor.UnequipItem took off (kes_outfit.inc.h)
  *   hooks           ObjectReference.MoveToNode: weapon racks, plaques, the flags of the war maps
  *   stray spells    who takes one ill */
 #include <osk/records_ui.h>
@@ -18,119 +15,6 @@ u32 kes_script_wear(const OskQuestSys *qs, u32 ref, int on, u32 *item, u32 cap) 
     return n;
 }
 
-int kes_is_ash(u32 base) { /* DefaultAshPile1, 2, Ghost, Ice, DarkGhost, GhostBlack */
-    return base == 0x1Bu || base == 0x22u || base == 0x101048u || base == 0x1069E4u || base == 0x10C649u || base == 0x10D6EFu;
-}
-/* The thing that lies there for a body, 0 = none. */
-static u32 ash_of(const OskQuestSys *qs, u32 body) {
-    for (u32 i = 0; qs && body && i < qs->kv_cap; i++)
-        if (qs->kv[i].kind == KV_COMMANDER && qs->kv[i].val == body && kes_is_ash(osk_quest_dynamic_base(qs, qs->kv[i].a))) return qs->kv[i].a;
-    return 0;
-}
-/* What the pile is called, on the prompt. */
-int kes_ash_name(OskQuestSys *qs, u32 body, char *out, u32 cap) {
-    const u32 ash = qs && osk_quest_actor_state(qs, body) & OSK_QAS_ASH_PILE ? ash_of(qs, body) : 0;
-    OskRecUnam u;
-    if (!ash || !qs->cb.form_row || !qs->cb.form_row(qs->cb.user, OSK_FOURCC('U', 'N', 'A', 'M'), osk_quest_dynamic_base(qs, ash), &u, sizeof u) || !u.name) return 0;
-    const char *s = osk_q_str(qs, u.name);
-    if (s && s[0]) snprintf(out, cap, "%s", s);
-    return s && s[0];
-}
-/* The body went on falling and rolled away: the pile lies where it does, since the pile is searched through the body. */
-void kes_ash_follow(OskQuestSys *qs, u32 body, const f32 pos[3]) {
-    const u32 ash = osk_quest_actor_state(qs, body) & OSK_QAS_ASH_PILE ? ash_of(qs, body) : 0;
-    f32 p[3], rot[3];
-    u32 w = 0, cl = 0;
-    if (!ash || !osk_q_ref_loc(qs, ash, p, rot, &w, &cl) || hypotf(p[0] - pos[0], p[1] - pos[1]) < 12.f) return;
-    place(qs, ash, pos, rot, w, cl);
-}
-int kes_ash_pile(OskQuestSys *qs, u32 body, u32 base, const f32 pos[3], f32 heading) {
-    if (!base) base = 0x1Bu;
-    if (!kes_is_ash(base) || ash_of(qs, body)) return 0;
-    const u32 ash = osk_quest_spawn(qs, base, pos, heading, 0);
-    u32 *k = ash ? osk_q_kv(qs, KV_COMMANDER, ash, 0, 1) : NULL;
-    if (k) *k = body;
-    return ash != 0;
-}
-/* They live again: whole, to be seen, and the pile is gone. */
-void kes_ash_gone(OskQuestSys *qs, u32 body) {
-    if (!(osk_quest_actor_state(qs, body) & OSK_QAS_ASH_PILE)) return;
-    for (u32 ash; (ash = ash_of(qs, body)) != 0;) {
-        RefState *r = osk_q_ref(qs, ash, 0);
-        osk_q_kv_remove(qs, KV_COMMANDER, ash, 0);
-        if (r) r->flags |= RS_DELETED, osk_q_bump_enable_gen(qs);
-    }
-    osk_quest_set_actor_state(qs, body, OSK_QAS_ASH_PILE, 0);
-    osk_q_x_set(qs, body, OSK_QX_ALPHA, 0);
-}
-
-/* The abilities creatures are born with (the race's list and their own). OpenSK-Vita started the scripts of those with a shader
- * only: no draugr's eyes shone, no flame atronach burnt, a spriggan called no animals, a wisp mother made no shades and nothing
- * told an ability's scripts that its owner was struck or died. They run while the actor is loaded and awake (DraugrFXScript and
- * the like ask GetSleepState, and look again when it gets up). */
-int kes_ability(OskQuestSys *qs, u32 who, u32 mgef, int on); /* the end of quest/quest_ai.c; on -1: without a word to its scripts */
-void kes_ability_list(OskQuestSys *qs);
-#define KES_LIVES 96u
-static struct KesLife { u32 ref, npc; u8 died, seen; } s_life[KES_LIVES];
-void kes_abilities_reset(void) { memset(s_life, 0, sizeof s_life); } /* a new game, a loaded save */
-static u32 life_effects(OskQuestSys *qs, u32 ref, u32 npc, u32 *mgef, u32 cap) {
-    if (!qs->cb.form_row || !qs->cb.form_list || !qs->bind) return 0;
-    const u32 own = osk_q_ref_base(qs, ref);
-    const OskRecNpc *l = osk_q_npc_part(qs, own ? own : npc, OSK_TPL_SPELL_LIST), *t = osk_q_npc_part(qs, own ? own : npc, OSK_TPL_TRAITS);
-    u32 race = own ? osk_q_race_of(qs, ref) : 0;
-    if (!l && npc) l = osk_q_npc_part(qs, npc, OSK_TPL_SPELL_LIST);
-    if (!t && npc) t = osk_q_npc_part(qs, npc, OSK_TPL_TRAITS);
-    if (!race && t) race = t->race;
-    const OskRecRace *r = race && qs->t.race ? (const OskRecRace *)osk_rec_find(qs->t.race, race) : NULL;
-    const u32 *sp[2] = {l ? osk_q_list(qs->t.npc, l->spells, 1) : NULL, r ? osk_q_list(qs->t.race, r->spells, 1) : NULL};
-    const u32 ns[2] = {sp[0] ? l->spells.count : 0, sp[1] ? r->spells.count : 0};
-    u32 n = 0;
-    for (u32 k = 0; k < 2; k++)
-        for (u32 i = 0; i < ns[k]; i++) {
-            OskRecSpel s;
-            u32 e[4 * 8];
-            if (!qs->cb.form_row(qs->cb.user, OSK_FOURCC('S', 'P', 'E', 'L'), sp[k][i], &s, sizeof s) || s.type != OSK_SPEL_ABILITY) continue;
-            const u32 ne = qs->cb.form_list(qs->cb.user, OSK_FOURCC('S', 'P', 'E', 'L'), s.effects, 4, e, 8);
-            for (u32 j = 0; j < ne && n < cap; j++) {
-                OskRecMgef m;
-                if (s.cond_mask >> j & 1u || !osk_script_bindings_find(qs->bind, e[4 * j]) ||
-                    !qs->cb.form_row(qs->cb.user, OSK_FOURCC('M', 'G', 'E', 'F'), e[4 * j], &m, sizeof m) || m.conditions || (!k && m.hit_shader))
-                    continue; /* (osk_quest_actor_visual_abilities starts those) */
-                mgef[n++] = e[4 * j];
-            }
-        }
-    return n;
-}
-static void life_all(OskQuestSys *qs, const struct KesLife *l, int on) {
-    u32 e[12];
-    const u32 n = life_effects(qs, l->ref, l->npc, e, 12);
-    for (u32 i = 0; i < n; i++) kes_ability(qs, l->ref, e[i], on);
-}
-/* Who is loaded now: how = 0 waits or sleeps, 1 awake, 2 dead. Twice a second. */
-void kes_abilities(OskQuestSys *qs, const u32 *ref, const u32 *npc, const u8 *how, u32 n) {
-    for (u32 k = 0; k < KES_LIVES; k++) s_life[k].seen = 0;
-    for (u32 i = 0; i < n; i++) {
-        struct KesLife *l = NULL, *spare = NULL;
-        for (u32 k = 0; k < KES_LIVES && !l; k++)
-            if (s_life[k].ref == ref[i]) l = &s_life[k];
-            else if (!s_life[k].ref && !spare) spare = &s_life[k];
-        if (l) {
-            l->seen = 1;
-            if (how[i] == 2) l->died = 1;
-            else if (l->died) life_all(qs, l, -1), l->died = 0, life_all(qs, l, 1); /* lives again */
-            continue;
-        }
-        if (how[i] != 1 || !spare) continue;
-        *spare = (struct KesLife){ref[i], npc[i], 0, 1};
-        life_all(qs, spare, 1);
-    }
-    for (u32 k = 0; k < KES_LIVES; k++)
-        if (s_life[k].ref && !s_life[k].seen) {
-            life_all(qs, &s_life[k], s_life[k].died ? -1 : 0);
-            memset(&s_life[k], 0, sizeof s_life[k]);
-        }
-    kes_ability_list(qs);
-}
 /* What SetScale made of somebody, 0 = nothing. */
 f32 kes_script_scale(const OskQuestSys *qs, u32 ref) {
     const u32 s = qs && ref ? osk_q_x(qs, ref, OSK_QX_SCALE) : 0;
@@ -233,11 +117,12 @@ static const struct { u8 rack; const char *kind; f32 at[3], r[9]; } kRackPivot[]
     {8, "FortNeugrad", {8.81f, -30.55f, 0.00f}, {0.874f, -0.481f, 0.067f, 0.463f, 0.867f, 0.185f, -0.147f, -0.131f, 0.981f}},
     {8, "CapDawnStar", {10.12f, 34.20f, 0.00f}, {0.995f, 0.000f, 0.105f, -0.017f, 0.986f, 0.164f, -0.103f, -0.165f, 0.981f}},
     {8, "FortSnowhawk", {-22.67f, 22.02f, -0.17f}, {0.913f, -0.403f, -0.061f, 0.407f, 0.889f, 0.213f, -0.032f, -0.219f, 0.975f}},
+    {9, "ApproachSmall01", {0.00f, -17.70f, 23.00f}, {1.000f, 0.000f, 0.000f, 0.000f, 1.000f, 0.000f, 0.000f, 0.000f, 1.000f}}, /* insects come down to a plant aslant */
 };
 static const struct { u32 base; u8 rack; } kRack[] = {
     {0x0008AF5Bu, 0}, {0x0006A4A3u, 0}, {0x0006ABBDu, 0}, {0x00084CF2u, 1}, {0x001019BCu, 1}, {0x000DB2A3u, 1}, {0x000E49BAu, 2}, {0x000E49C8u, 2},
     {0x000E49BCu, 3}, {0x000E49CCu, 3}, {0x0007400Du, 4}, {0x000E49CAu, 4}, {0x000D505Bu, 5}, {0x000E946Eu, 6},
-    {0x000F083Au, 7}, {0x000F0874u, 8},
+    {0x000F083Au, 7}, {0x000F0874u, 8}, {0x000C2D47u, 9}, {0x00022201u, 9},
 };
 static int is_rack(u32 base) {
     for (u32 i = 0; i < OSK_ARRAY_COUNT(kRack); i++) if (kRack[i].base == base) return kRack[i].rack < 7u;

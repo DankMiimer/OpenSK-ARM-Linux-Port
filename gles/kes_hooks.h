@@ -21,10 +21,9 @@ void kes_still(const void *p, unsigned size); /* a mesh's indices, which stay as
 int kes_fps(void); /* pictures a second: 60, 40 or 30 (KES_FPS) */
 int kes_fps_mode(void); /* what the game's Graphics Mode asks for, 0: nothing */
 void kes_mode(int vblanks);
-/* The vertex program of an effect shader that follows the bones (cg2essl.py, skinned_effects); any other name as it is. */
-const char *kes_skinned(const char *vname);
 #define gfx_range_alloc kes_hook_range_alloc
 #define gfx_range_free kes_hook_range_free
+#define gfx_range_trim kes_hook_range_trim
 #ifdef KES_WATCH_COPIES
 #include "gfx/vita/gfx_internal.h"
 void *kes_memcpy(void *d, const void *s, size_t n);

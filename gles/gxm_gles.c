@@ -1454,6 +1454,38 @@ static void vao_make(SceGxmVertexProgram *p) {
     for (u32 i = 0; i < p->nstream; i++) glVertexBindingDivisor(i, p->instanced[i]);
 }
 
+/* The picture's light. Every eighth picture the renderer draws once more, into 32 x 18 pixels that it then reads, for the eye
+ * adaptation (engine/gfx/gfx_luma.h, gfx_post.c). A pass of its own and a read-back hold a Mali-G31 up for 3 ms. So that scene is
+ * not drawn here: the same is worked out in a corner of the screen under the picture (light_take), written to a buffer, and handed
+ * over once the picture has gone up. */
+#define LIGHT_W 32u
+#define LIGHT_H 18u
+static struct {
+    GLuint prog, buf;
+    int off;
+    const u32 *px;    /* 8 of them */
+    int scene, asked; /* the scene that is played is that one; the picture shown next is to be measured */
+    float undo[3];    /* the picture's grade backwards (osk_light_undo) */
+    struct { int there; u32 to; volatile unsigned *at; u32 value; } ask, of[8];
+    u32 taken, given; /* pictures */
+} L;
+static void light_scene(const u32 *w) { /* its one draw */
+    if (!w[3]) return;
+    memcpy(L.undo, ptr_of(w[3]), sizeof L.undo);
+    L.asked = 1;
+}
+static void light_give(void) { /* the display thread: this picture is done */
+    const u32 k = L.given++ & 7u;
+    if (!L.of[k].there) return;
+    memcpy(ptr_of(L.of[k].to), L.px + k * LIGHT_W * LIGHT_H, LIGHT_W * LIGHT_H * 4u);
+    __atomic_store_n(L.of[k].at, L.of[k].value, __ATOMIC_RELEASE);
+}
+static u32 light_mean(void) { /* 0..255, for the line of numbers */
+    u32 sum = 0;
+    if (L.px) for (u32 i = 0; i < LIGHT_W * LIGHT_H; i++) sum += L.px[i] >> 8 & 0xFFu;
+    return sum / (LIGHT_W * LIGHT_H);
+}
+
 /* ---- scenes ---- */
 static void scissor(int on, int x, int y, int w, int h) {
     if (on && (!G.scissor_on || G.scissor[0] != x || G.scissor[1] != y || G.scissor[2] != w || G.scissor[3] != h)) {
@@ -1487,6 +1519,8 @@ static void scene_begin(const u32 *w) {
     memcpy(&depth, w + 4, 4);
     const int has_depth = (int)(w[3] & 1u), keep = (int)(w[3] >> 1 & 1u);
     if (atomic_load_explicit(&s_nev, memory_order_acquire)) events_take();
+    L.scene = !has_depth && s.width == LIGHT_W && s.height == LIGHT_H;
+    if (L.scene) { L.ask.to = s.addr, L.ask.at = NULL, L.asked = 0, C.img = NULL; return; }
     const int f16 = s.format == SCE_GXM_COLOR_FORMAT_F16F16_GR;
     Image *m = NULL;
     C.ox = C.oy = 0;
@@ -1551,7 +1585,7 @@ static void world_done(void) { /* what comes now is drawn over the world, with a
     C.low = m->low = NULL, C.depth = 0;
     if (!s_grow) {
         static const char v[] = "#version 310 es\nout highp vec2 t; void main(){vec2 p=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0); gl_Position=vec4(p,0,1); t=p*0.5+0.5;}";
-        static const char f[] = "#version 310 es\nprecision mediump float; layout(binding=0) uniform sampler2D s; in highp vec2 t; out vec4 c; void main(){c=vec4(texture(s,t).rgb,1.0);}";
+        static const char f[] = "#version 310 es\nprecision mediump float; layout(binding=0) uniform sampler2D s; in highp vec2 t; out vec4 c; void main(){c=texture(s,t);}"; /* (the alpha is the light: light_take) */
         const GLuint a = compile(GL_VERTEX_SHADER, "", v, "grow"), b = compile(GL_FRAGMENT_SHADER, "", f, "grow");
         s_grow = glCreateProgram();
         glAttachShader(s_grow, a), glAttachShader(s_grow, b), glLinkProgram(s_grow);
@@ -1662,6 +1696,7 @@ static void ub_bind(u32 binding, u32 addr, u32 bytes) {
 }
 
 static void draw(const u32 *w) { /* indices, how many, instances, default buffers of both programs */
+    if (L.scene) { light_scene(w); return; }
     if (!C.img || !C.vp || !C.fp || !w[0]) { kes_st.skipped++; return; }
     if (atomic_load_explicit(&s_nev, memory_order_acquire)) events_take();
     if (!C.link) C.link = link_for(C.vp->prog, C.fp->prog);
@@ -1822,37 +1857,6 @@ static void *fence_main(void *arg) {
     pthread_mutex_unlock(&s_lock);
     return NULL;
 }
-/* The picture's light. When a picture has gone on the screen the renderer reads some of its pixels for the eye adaptation
- * (engine/gfx/gfx_luma.h: 32 x 9 points of 4 pixels, other ones in each of four pictures; every second picture while nothing
- * changes). Pictures never leave the GPU here, so a shader copies those pixels to a buffer, where the renderer reads them
- * (kes_light, screen.py). */
-#define LIGHT_W 128u
-#define LIGHT_H 9u
-static struct {
-    GLuint prog, buf;
-    int off;
-    const u32 *px;    /* 8 of them */
-    struct { u8 there, phase; } of[8];
-    u32 taken, given; /* pictures */
-    u32 phase;
-    atomic_uint busy; /* the light changes: look at every picture */
-    const u32 *now;   /* for the renderer: the picture that has just gone up */
-    u32 now_phase;
-} L = {.busy = 1};
-static void light_give(void) { /* the display thread, before the renderer's look at the picture */
-    const u32 k = L.given++ & 7u;
-    L.now = L.of[k].there ? L.px + k * LIGHT_W * LIGHT_H : NULL, L.now_phase = L.of[k].phase;
-}
-const u32 *kes_light(u32 *phase, u32 busy) {
-    atomic_store_explicit(&L.busy, busy, memory_order_relaxed);
-    *phase = L.now_phase;
-    return L.now;
-}
-static u32 light_mean(void) { /* 0..255, for the line of numbers */
-    u32 sum = 0;
-    if (L.px) for (u32 i = 0; i < LIGHT_W * LIGHT_H; i++) sum += L.px[i] >> 8 & 0xFFu;
-    return sum / (LIGHT_W * LIGHT_H);
-}
 static void *show_main(void *arg) {
     (void)arg;
     pthread_mutex_lock(&s_lock);
@@ -1960,18 +1964,22 @@ static void ppm_write(const char *path, int w, int h) { /* of the framebuffer th
     free(p);
 }
 
-/* Drawn in a corner of the screen under the picture that follows: a pass of its own and a read-back (glReadPixels into a
- * buffer) held the whole GPU up, 3 ms a frame on a Mali-G31. */
 static void light_take(u32 w, u32 h) { /* no width: nothing to see, but every picture has its turn */
     const u32 k = L.taken++ & 7u;
     L.of[k].there = 0;
-    if (w < 64u || h < 64u || L.off || ((k & 1u) && !atomic_load_explicit(&L.busy, memory_order_relaxed))) return;
+    if (!L.asked) return;
+    L.asked = 0;
+    if (w < 64u || h < 64u || L.off || !L.ask.at) return;
     if (!L.prog) {
         static const char v[] = "#version 310 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0,0,1);}";
-        static const char f[] = "#version 310 es\nprecision highp float; precision highp int; layout(location=0) uniform ivec4 k; layout(binding=0) uniform sampler2D s;"
-                                "layout(std430,binding=0) writeonly buffer B{uint px[];}; out vec4 c;"
-                                "void main(){ivec2 o=ivec2(gl_FragCoord.xy); int x=((8*(o.x>>2)+((k.w*5+o.y*3)&7))*k.x+k.x/2)/256;" /* osk_luma_point */
-                                "px[k.z+o.y*128+o.x]=packUnorm4x8(texelFetch(s,ivec2(min(x,k.x-4)+(o.x&3),((2*(4*o.y+k.w)+1)*k.y)/72),0)); c=vec4(0,0,0,1);}";
+        /* 16 places a pixel. What is neither white nor black goes back through the grade; there the alpha tells the light (inc_common.cg OSK_LIGHT) */
+        static const char f[] = "#version 310 es\nprecision highp float; precision highp int; layout(location=0) uniform vec2 part; layout(location=1) uniform vec4 undo;"
+                                "layout(location=2) uniform int at; layout(binding=0) uniform sampler2D s; layout(std430,binding=0) writeonly buffer B{uint px[];}; out vec4 c;"
+                                "void main(){ivec2 o=ivec2(gl_FragCoord.xy); vec2 k=part/vec2(textureSize(s,0))/vec2(128.0,72.0),sum=vec2(0.0);"
+                                "for(int i=0;i<16;i++){vec4 p=textureLod(s,(vec2(o*4+ivec2(i&3,i>>2))+0.5)*k,0.0); float l=dot(p.rgb,vec3(0.2125,0.7154,0.0721)),e=clamp(l*undo.x+undo.y,0.0,1.0);"
+                                "if(max(p.r,max(p.g,p.b))>0.985) e=max(e,p.a); else if(min(p.r,min(p.g,p.b))<0.006) e=min(e,p.a);"
+                                "sum+=vec2(undo.z>0.5?e:p.a,l);}"
+                                "px[at+o.y*32+o.x]=packUnorm4x8(vec4(sum/16.0,1.0,1.0)); c=vec4(0,0,0,1);}";
         const BufferStorage storage = buffer_storage();
         const GLbitfield how = GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT | GL_MAP_COHERENT_BIT_EXT;
         const GLsizeiptr all = 8 * LIGHT_W * LIGHT_H * 4;
@@ -1991,9 +1999,9 @@ static void light_take(u32 w, u32 h) { /* no width: nothing to see, but every pi
     }
     glViewport(0, 0, LIGHT_W, LIGHT_H);
     glUseProgram(L.prog), G.prog = L.prog;
-    glUniform4i(0, (int)w, (int)h, (int)(k * LIGHT_W * LIGHT_H), (int)(L.phase & 3u));
+    glUniform2f(0, (float)w, (float)h), glUniform4fv(1, 1, (const float[4]){L.undo[0], L.undo[1], L.undo[2], 0.f}), glUniform1i(2, (int)(k * LIGHT_W * LIGHT_H));
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    L.of[k].there = 1, L.of[k].phase = (u8)(L.phase++ & 3u); /* the buffer is coherent: the picture's fence is all it takes */
+    L.of[k] = L.ask, L.of[k].there = 1; /* the buffer is coherent: the picture's fence is all it takes */
 }
 static u64 s_busy; /* the kes thread has worked since then */
 static volatile float s_fps_now;
@@ -2323,7 +2331,9 @@ static void play(const u32 *w, u32 op) {
     }
     case OP_BEGIN: s_turn++, swap_due(), scene_begin(w); break;
     case OP_END: scene_end(); break;
-    case OP_NOTIFY: fence_put((Fence){0, (volatile unsigned *)get_ptr(w), w[2], (u64)w[3] | (u64)w[4] << 32, 0}); break;
+    case OP_NOTIFY:
+        if (L.scene) { L.scene = 0, L.ask.at = (volatile unsigned *)get_ptr(w), L.ask.value = w[2]; break; } /* light_give says so */
+        fence_put((Fence){0, (volatile unsigned *)get_ptr(w), w[2], (u64)w[3] | (u64)w[4] << 32, 0}); break;
     case OP_PRESENT: present(w); fence_put((Fence){0, NULL, 0, (u64)w[3] | (u64)w[4] << 32, (int)++T.drawn}); break;
     case OP_DRAW: draw(w); break;
     case OP_VP: C.vp = (SceGxmVertexProgram *)get_ptr(w), C.link = NULL; break;
@@ -2427,7 +2437,7 @@ struct SceGxmSyncObject { u32 addr; u16 w, h; };
 
 static SceGxmContext s_ctx;
 static struct SceGxmShaderPatcher s_patcher;
-static struct SceGxmRegisteredProgram s_registered[1024];
+static struct SceGxmRegisteredProgram s_registered[2048];
 static volatile unsigned s_notify[512];
 
 static struct {
@@ -2451,6 +2461,10 @@ int sceGxmInitialize(const SceGxmInitializeParams *p) {
     atexit(leave);
     extern void gxc_programs_load(void);
     gxc_programs_load();
+    u32 in_list, made = 0;
+    osk_shader_blobs(&in_list);
+    while (kes_programs[made].name) made++;
+    if (in_list != made) fprintf(stderr, "kes: %u of %u programs fit the list (PROGRAMS in gxc_programs.c, screen.py)\n", in_list, made), _exit(1);
     s_callback = p->displayQueueCallback, s_callback_size = p->displayQueueCallbackDataSize;
     if (s_callback_size > sizeof s_show[0].data) return SCE_GXM_ERROR_INVALID_VALUE;
     s_show_max = p->displayQueueMaxPendingCount ? p->displayQueueMaxPendingCount : 1u;
@@ -2834,7 +2848,7 @@ int sceGxmShaderPatcherRegisterProgram(SceGxmShaderPatcher *sp, const SceGxmProg
     (void)sp;
     u32 n;
     const OskShaderBlob *b = osk_shader_blobs(&n); /* in the order of kes_programs */
-    for (u32 i = 0; i < n && i < 1024u; i++)
+    for (u32 i = 0; i < n && i < sizeof s_registered / sizeof *s_registered; i++)
         if (b[i].data == (const void *)p) {
             s_registered[i].prog = (int)i, s_registered[i].gxp = p;
             *id = &s_registered[i];

@@ -4,7 +4,9 @@
 #                            them twice as large as a Vita, and they were made for a Vita's screen
 #   the menus' .oswf/.oswz   again, for the same reason: drawings and letters in 1.5 times as fine pixels (a pixel on a screen 720 wide)
 #   physics.osk              again, with loose things as big as they are drawn: Havok keeps a hull smaller than its body by the
-#                            thickness of its skin, which upstream leaves off, so what was touched sank into tables by up to 3.5 units
+#                            thickness of its skin, which upstream leaves off, so what was touched sank into tables by up to 3.5 units;
+#                            and buckets, kettles and baskets hollow (upstream stops at eight pieces)
+#   killmoves.osk            and one more animation for two, getting up on Odahviing; and the beat of a dragon's wing to its left and right
 #   pvs.osk                  what can be seen from where in the walled cities (upstream's own, which takes 1-2 hours there: here on the
 #                            processor's cores, 40-90 minutes). NO_PVS=1 leaves it out; the port runs without it, slower in cities.
 # UPSTREAM: the OpenSK-Vita checkout; HOST: the folder where its tools were built (it has tools/oskc/osk-hud)
@@ -13,7 +15,6 @@ if [[ $# != 4 ]]; then
     echo "Usage: bash extras.sh UPSTREAM HOST SKYRIM_DATA CONVERTED_DATA" >&2
     exit 2
 fi
-here=$(cd "$(dirname "$0")" && pwd)
 osk=$(realpath "$1") host=$(realpath "$2") game=$(realpath "$3") data=$(realpath "$4") t=$(realpath "$2")/tools/oskc
 [[ -f "$game/Skyrim.esm" && -f "$data/opensk_manifest.txt" ]] || { echo "No Skyrim.esm in $game or no opensk_manifest.txt in $data" >&2; exit 1; }
 w=$(mktemp -d) n=$(nproc)
@@ -147,7 +148,7 @@ while read -r m file; do "$w/osk-hud" swf "$game" "$file" "$w/menus/$m.oswf" --l
 mv "$w"/menus/* "$w/"
 while read -r m file; do put "$m.oswf"; put "$m.oswz"; done < "$w/movies.txt"
 
-python3 - "$osk/tools/oskc/collision.cpp" "$w/collision.cpp" <<'E'
+python3 - "$osk/tools/oskc/collision.cpp" "$w/collision.cpp" "$osk/tools/oskc/main_physics.cpp" "$w/main_physics.cpp" <<'E'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 for a, b in (("            skin_ = std::max(skin_, r.f32_() * kHavokScale);\n            r.skip(8);\n            Vec3 h = rv3(r);\n",
@@ -204,14 +205,35 @@ for a, b in (("            skin_ = std::max(skin_, r.f32_() * kHavokScale);\n   
     assert t.count(a) == 1, "another version of OpenSK-Vita?"
     t = t.replace(a, b)
 open(sys.argv[2], "w", encoding="utf-8").write(t)
+t = open(sys.argv[3], encoding="utf-8").read()
+a = "pp.size() < 2 || pp.size() > 8)"
+assert t.count(a) == 1, "another version of OpenSK-Vita?"
+open(sys.argv[4], "w", encoding="utf-8").write(t.replace(a, a.replace("8", "24")))
 E
 g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" \
-    "$osk/tools/oskc/main_physics.cpp" "$w/collision.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-physics"
+    "$w/main_physics.cpp" "$w/collision.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-physics"
 "$t/osk-uirec" --lang English --data "$game" --out "$w/ui.osk" --models "$w/items.txt" > /dev/null # (what can be carried; the texts are not used)
 lists=(--list "$w/items.txt")
 for l in meshes_needed worlds_meshes_needed interiors_meshes_needed; do [[ -f "$data/$l.txt" ]] && lists+=(--list "$data/$l.txt"); done
 "$w/osk-physics" --data "$game" "${lists[@]}" --out "$w/physics.osk" --threads "$n" > /dev/null
 put physics.osk
+
+python3 - > "$w/pairs.txt" <<'E'
+a, man = "meshes/actors/", "meshes/actors/character/character assets/skeleton.hkx"
+pairs = (("dragon", "character assets", "DragonProject", "human&dragon", "dragonmount"),)
+print(f"skeleton {man}\nproject {man} DefaultMale.txt {a}character")
+for who, assets, project, _, _ in pairs:
+    print(f"skeleton {a}{who}/{assets}/skeleton.hkx\nproject {a}{who}/{assets}/skeleton.hkx {project}.txt {a}{who}")
+for side in "left", "right":
+    print(f"anim {a}dragon/character assets/skeleton.hkx {a}dragon/animations/ground_wingswipe{side}.hkx")
+for who, assets, _, folder, clip in pairs:
+    src = f"{a}sharedkillmoves/{folder}/paired_{clip}.hkx"
+    print(f"paired |{man}|{src}|{a}character/animations/killmoves/{clip}.hkx")
+    print(f"paired 2_|{a}{who}/{assets}/skeleton.hkx|{src}|{a}{who}/animations/killmoves/2_{clip}.hkx")
+E
+"$t/osk-anim" convert "$game/Skyrim - Animations.bsa" "$w/pairs.osk" "$w/pairs.md" "$w/pairs.txt" > /dev/null
+python3 "$osk/scripts/pak_merge.py" "$w/killmoves.osk" "$data/killmoves.osk" "$w/pairs.osk" > /dev/null
+put killmoves.osk
 
 rm -f "$data/worn.osk" "$data/worn_tex.osk" # what this script made before upstream 1.2.0 had its wardrobe.osk
 

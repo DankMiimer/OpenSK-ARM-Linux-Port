@@ -13,7 +13,6 @@ int kes_fps(void); /* pictures a second: 60, 40 or 30 (KES_FPS; gxm_gles.c) */
 int kes_fps_own(void); /* ... without the game's own setting for it */
 float kes_aspect(void);
 float kes_ui_height(void); /* of the whole screen, in the sheet's units: 544, 640 on a 3 : 2 screen, 720 on a 4 : 3 one */
-const unsigned *kes_light(unsigned *phase, unsigned busy); /* pixels of the picture for the eye adaptation (gxm_gles.c); NULL: none of this one */
 /* The menus' size: they are the original's, which move their parts to the edges of the stage's "visible" rectangle, as they do on a
  * 4 : 3 television. They are told of a smaller one and drawn larger by as much. KES_UI=133: a third larger than on a Vita. */
 float kes_ui_size(void);
