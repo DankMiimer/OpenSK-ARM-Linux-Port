@@ -253,6 +253,10 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
         ('"[Select] "', 'kes_xbox() ? "[Back] " : "[Select] "', 1),
         ("    char fx[400];\n", "    char fx[2000];\n", 1), # what an item does: four effects did not fit, the last figure was missing
     ],
+    "dialogue/dialogue.c": [ # the game sends this event when two of its people meet, never for the player, who became one of them and said "Stupid dog." to Stump
+        ("    OskStoryEvent ev = {OSK_FOURCC('A', 'D', 'I', 'A'), PLAYER_REF, actor, osk_quest_player_location(D.qs), 0, 0, 0, 0};\n"
+         "    osk_quest_story_event(D.qs, &ev);\n", "", 2),
+    ],
     "ui/ui_swf_magic.c": [("    char fx[700];\n", "    char fx[2000];\n", 1)],
     "ui/ui_craft_magic.c": [("    char fx[400] = \"\", name", "    char fx[2000] = \"\", name", 1), ("    char found[900], fx", "    char found[2000], fx", 1)],
     "ui/racemenu.c": [
