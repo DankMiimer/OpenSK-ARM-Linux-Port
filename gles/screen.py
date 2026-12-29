@@ -104,6 +104,16 @@ static int cb_quiet(void);
         ("u32 ref[64], rfct[64], target[64];\n        f32 left[64], at[3];", "static u32 ref[256], rfct[256], target[256];\n        static f32 left[256];\n        f32 at[3];", 1),
         ("osk_quest_visuals(qs, ref, rfct, target, left, 64);", "osk_quest_visuals(qs, ref, rfct, target, left, 256);", 1),
     ],
+    "world/world.c": [ # rooms joined with each other are one, as in the original: a doorway of one is a doorway of all (seen from the map room of Dragonsreach the sky stood in the door)
+        ("    if (!W.room_count || !(W.portal_count || linked)) {\n",
+         "    for (u32 k = 0; k < W.room_count; k++)\n"
+         "        for (u32 a = 0; a < W.room_count; a++)\n"
+         "            if (W.room_links[a] >> k & 1u) W.room_links[a] |= W.room_links[k] & ~((u64)1 << a);\n"
+         "    if (!W.room_count || !(W.portal_count || linked)) {\n", 1),
+        ("            u32 other = a == r ? b : b == r ? a : ROOM_NONE;\n",
+         "            const u64 one = W.room_links[r];\n"
+         "            u32 other = a == r ? b : b == r ? a : (a != ROOM_NONE && (one >> a & 1u)) ? b : (b != ROOM_NONE && (one >> b & 1u)) ? a : ROOM_NONE;\n", 1),
+    ],
     "world/world_prop_pad.h": [ # the rest of the models that are a zone themselves: gas and spilt oil, the beehives of Goldenglow, a forge's fire
         ("static const OskPropPad kOskPropPad[] = {\n", "#define KES_PAD_FIRE 4 /* it catches fire (kes_rules_app.inc.h) */\nstatic const OskPropPad kOskPropPad[] = {\n"
          "    {\"clutter/beehive/beehive01.nif\", {-115.0f, -115.0f, 77.0f}, {115.0f, 115.0f, 307.0f}, KES_PAD_FIRE},\n"
