@@ -1,5 +1,5 @@
 // osk-etc2: rewrites the DXT textures inside converted OpenSK paks (*.osk) as ETC2 / EAC, which Mali GPUs can sample. In place:
-// every 4 x 4 block keeps its size and its position, so nothing else in the pak changes.
+// every 4 x 4 block keeps its size and its position, so nothing else in the pak changes. Only the skin's directions move (below).
 //
 //   osk-etc2 [--jobs N] [--verify] DATA_FOLDER
 //
@@ -10,6 +10,11 @@
 // one-bit alpha leaves no room for ETC's "individual" blocks, and blocks with holes have a coding of their own. That second encoder
 // also tries every other block and is kept where it comes closer: etcpak turns a grey of (62, 64, 62) into (59, 68, 59), and the
 // game multiplies some of its greys by four, so that everybody's face was green.
+//
+// The maps with the directions of a face's or a body's skin (*_msn.dds, some forty) are smoothed and stored without compression, at
+// the end of the pak. DXT1 has four colours on a line for 4 x 4 texels, which is too few for a direction that turns slowly: every
+// block is a flat patch, and the smaller the copy, the larger the patch. A lamp from the side drew a line down the middle of a
+// forehead, a nose and a chin. ETC2 brings half of those steps back. See smooth().
 #include <fcntl.h>
 #include <osk/pak.h>
 #include <osk/textail.h>
@@ -298,6 +303,72 @@ void blocks(u8 *data, size_t bytes, int format) {
     g_error[format] += err, g_texels[format] += total * 16;
 }
 
+// Where block or texel (x, y) of w x h of them lies in a swizzled level (upstream's gxm_swizzle_index).
+size_t swizzled(u32 x, u32 y, u32 w, u32 h) {
+    const u32 m = std::min(w, h);
+    size_t at = 0, k = 0;
+    for (; (1u << k) < m; k++) at |= (size_t)(x >> k & 1) << (2 * k + 1) | (size_t)(y >> k & 1) << (2 * k);
+    return at | (size_t)((w > h ? x : y) >> k) << (2 * k);
+}
+
+struct Way { float v[3]; };
+Way unit(Way a) {
+    const float l = std::sqrt(a.v[0] * a.v[0] + a.v[1] * a.v[1] + a.v[2] * a.v[2]);
+    if (l < 1e-3f) return a;
+    return {{a.v[0] / l, a.v[1] / l, a.v[2] / l}};
+}
+
+// Directions of the skin: the largest copy blurred by a texel, which takes the steps between its blocks away (it comes closer to the
+// game's own larger picture that way, too), and every smaller one made from it instead of from the game's, whose steps double each time.
+// Returns the texture as RGBA8, header and all.
+std::vector<u8> smooth(const OskTextureHeader *t) {
+    const u8 *data = (const u8 *)t + t->data_offset;
+    u32 w = t->width, h = t->height;
+    std::vector<Way> pic((size_t)w * h), side(pic.size());
+    for (u32 y = 0; y < h; y += 4)
+        for (u32 x = 0; x < w; x += 4) {
+            u8 c[16][4];
+            oska::bc1_decode_block(data + t->mip_offset[0] + swizzled(x / 4, y / 4, w / 4, h / 4) * 8, c, false);
+            for (u32 k = 0; k < 16; k++)
+                for (int i = 0; i < 3; i++) pic[(size_t)(y + k / 4) * w + x + k % 4].v[i] = c[k][i] / 127.5f - 1.f;
+        }
+    for (int axis = 0; axis < 2; axis++) {
+        for (u32 y = 0; y < h; y++)
+            for (u32 x = 0; x < w; x++) {
+                const Way &a = axis ? pic[(size_t)(y ? y - 1 : 0) * w + x] : pic[(size_t)y * w + (x ? x - 1 : 0)];
+                const Way &b = pic[(size_t)y * w + x], &c = axis ? pic[(size_t)std::min(y + 1, h - 1) * w + x] : pic[(size_t)y * w + std::min(x + 1, w - 1)];
+                for (int i = 0; i < 3; i++) side[(size_t)y * w + x].v[i] = (a.v[i] + 2 * b.v[i] + c.v[i]) / 4;
+            }
+        pic.swap(side);
+    }
+    OskTextureHeader n = *t;
+    n.format = OSK_TEX_RGBA8, n.data_offset = sizeof n, n.data_size = 0;
+    std::vector<u8> out(sizeof n);
+    for (u32 l = 0; l < t->mip_count; l++) {
+        for (Way &a : pic) a = unit(a);
+        n.mip_offset[l] = n.data_size, n.data_size += w * h * 4;
+        out.resize(sizeof n + n.data_size);
+        u8 *level = &out[sizeof n + n.mip_offset[l]];
+        for (u32 y = 0; y < h; y++)
+            for (u32 x = 0; x < w; x++) {
+                u8 *g = level + swizzled(x, y, w, h) * 4;
+                for (int i = 0; i < 3; i++) g[i] = (u8)clamp255((int)std::lround((pic[(size_t)y * w + x].v[i] + 1) * 127.5f));
+                g[3] = 255;
+            }
+        const u32 W = std::max(1u, w / 2), H = std::max(1u, h / 2);
+        std::vector<Way> half((size_t)W * H);
+        for (u32 y = 0; y < H; y++)
+            for (u32 x = 0; x < W; x++)
+                for (int i = 0; i < 3; i++)
+                    half[(size_t)y * W + x].v[i] = (pic[(size_t)std::min(2 * y, h - 1) * w + std::min(2 * x, w - 1)].v[i] + pic[(size_t)std::min(2 * y, h - 1) * w + std::min(2 * x + 1, w - 1)].v[i] +
+                                                    pic[(size_t)std::min(2 * y + 1, h - 1) * w + std::min(2 * x, w - 1)].v[i] + pic[(size_t)std::min(2 * y + 1, h - 1) * w + std::min(2 * x + 1, w - 1)].v[i]) / 4;
+        pic.swap(half), w = W, h = H;
+    }
+    n.face_size = n.data_size;
+    std::memcpy(out.data(), &n, sizeof n);
+    return out;
+}
+
 bool is_bc(u32 f) { return f >= OSK_TEX_UBC1 && f <= OSK_TEX_UBC5; }
 
 struct Job { u8 *data; size_t bytes; int format; };
@@ -316,7 +387,7 @@ bool pak(const std::filesystem::path &path, unsigned jobs) {
     if (h->magic == OSK_PAK_MAGIC && h->version == OSK_PAK_VERSION && h->reserved[4] == DONE) { munmap(p, (size_t)st.st_size); return true; }
     if (h->magic == OSK_PAK_MAGIC && h->version == OSK_PAK_VERSION && h->toc_offset + h->entry_count * sizeof(OskPakEntry) <= (u64)st.st_size) {
         const OskPakEntry *e = (const OskPakEntry *)(p + h->toc_offset);
-        std::vector<u64> seen;
+        std::vector<u32> skins;
         for (u32 i = 0; i < h->entry_count; i++) {
             if (e[i].flags & OSK_PAK_F_LZ4 || e[i].size < 64 || e[i].offset + e[i].size > (u64)st.st_size) continue;
             u8 *d = p + e[i].offset;
@@ -325,7 +396,13 @@ bool pak(const std::filesystem::path &path, unsigned jobs) {
                 if (!is_bc(t->format)) continue;
                 if (t->flags & OSK_TEXF_CUBE) { cubes++; continue; }
                 if ((u64)t->data_offset + t->data_size > e[i].size) { std::fprintf(stderr, "%s: texture %u is cut off\n", path.c_str(), i); continue; }
-                seen.push_back(e[i].offset);
+                bool skin = false;
+                if (h->names_offset && e[i].name_offset != 0xFFFFFFFFu && h->names_offset + e[i].name_offset < (u64)st.st_size) {
+                    const char *name = (const char *)p + h->names_offset + e[i].name_offset;
+                    const size_t n = strnlen(name, (size_t)st.st_size - h->names_offset - e[i].name_offset);
+                    skin = n > 8 && !std::memcmp(name + n - 8, "_msn.dds", 8) && t->format == OSK_TEX_UBC1 && t->layout == OSK_TEX_LAYOUT_SWIZZLED && t->width >= 4 && t->height >= 4;
+                }
+                if (skin) skins.push_back(i);
                 todo.push_back({d + t->data_offset, t->data_size, t->format});
             } else if (e[i].type == OSK_ASSET_TEXTAIL) {
                 const OskTexTailHeader *t = (const OskTexTailHeader *)d;
@@ -337,17 +414,59 @@ bool pak(const std::filesystem::path &path, unsigned jobs) {
         std::sort(todo.begin(), todo.end(), [](const Job &a, const Job &b) { return a.data < b.data; }); // entries may share their data
         todo.erase(std::unique(todo.begin(), todo.end(), [](const Job &a, const Job &b) { return a.data == b.data; }), todo.end());
         for (const Job &j : todo) bytes += j.bytes;
+        // the skins' larger copies go behind everything else; their old places stay as they are
+        std::vector<OskPakEntry> moved;
+        std::vector<u8> more;
+        const size_t align = OSK_PAK_DATA_ALIGN, end = ((size_t)st.st_size + align - 1) / align * align;
+        for (u32 i : skins) {
+            const std::vector<u8> v = smooth((const OskTextureHeader *)(p + e[i].offset));
+            more.resize((more.size() + align - 1) / align * align);
+            moved.push_back(e[i]);
+            moved.back().offset = end + more.size(), moved.back().size = moved.back().raw_size = (u32)v.size();
+            more.insert(more.end(), v.begin(), v.end());
+        }
+        if (!more.empty()) { // written before the table that leads to it
+            FILE *f = std::fopen(path.c_str(), "r+b");
+            const bool ok = f && !std::fseek(f, (long)end, SEEK_SET) && std::fwrite(more.data(), 1, more.size(), f) == more.size();
+            if ((f && std::fclose(f)) || !ok) { std::perror(path.c_str()); munmap(p, (size_t)st.st_size); return false; }
+            for (size_t k = 0; k < skins.size(); k++) ((OskPakEntry *)(p + h->toc_offset))[skins[k]] = moved[k];
+        }
         std::atomic<size_t> next{0};
         std::vector<std::thread> pool;
         for (unsigned t = 0; t < jobs; t++)
             pool.emplace_back([&] { for (size_t i; (i = next++) < todo.size();) blocks(todo[i].data, todo[i].bytes, todo[i].format); });
         for (auto &t : pool) t.join();
         h->reserved[4] = DONE;
-        std::printf("%-28s %6zu textures, %5zu MB%s\n", path.filename().c_str(), todo.size(), bytes >> 20, cubes ? (" (" + std::to_string(cubes) + " cube maps left)").c_str() : "");
+        std::printf("%-28s %6zu textures, %5zu MB%s%s\n", path.filename().c_str(), todo.size(), bytes >> 20, cubes ? (" (" + std::to_string(cubes) + " cube maps left)").c_str() : "",
+                    skins.empty() ? "" : (" (" + std::to_string(skins.size()) + " maps of skin smoothed)").c_str());
         std::fflush(stdout);
     }
     munmap(p, (size_t)st.st_size);
     return true;
+}
+
+// The converter's list of the files has their sizes, and the game compares.
+bool sizes(const std::filesystem::path &dir) {
+    const std::filesystem::path path = dir / "opensk_manifest.txt";
+    FILE *f = std::fopen(path.c_str(), "r");
+    if (!f) return true;
+    std::string all, was;
+    char line[1024], name[512];
+    unsigned long long size;
+    while (std::fgets(line, sizeof line, f)) {
+        was += line;
+        std::error_code e;
+        if (std::sscanf(line, "file %511s %llu", name, &size) == 2) {
+            const auto now = std::filesystem::file_size(dir / name, e);
+            if (!e && now != size) std::snprintf(line, sizeof line, "file %s %llu\n", name, (unsigned long long)now);
+        }
+        all += line;
+    }
+    std::fclose(f);
+    if (all == was) return true;
+    if (!(f = std::fopen(path.c_str(), "w"))) { std::perror(path.c_str()); return false; }
+    const bool ok = std::fwrite(all.data(), 1, all.size(), f) == all.size();
+    return !std::fclose(f) && ok;
 }
 } // namespace
 
@@ -367,6 +486,7 @@ int main(int argc, char **argv) {
     std::sort(paks.begin(), paks.end());
     bool ok = !paks.empty();
     for (const auto &p : paks) ok &= pak(p, jobs);
+    ok = ok && sizes(dir);
     if (g_verify)
         for (int f = 1; f < 6; f++)
             if (g_texels[f]) std::printf("UBC%d: %.1f dB\n", f, 10 * std::log10(255. * 255. * 3. * (double)g_texels[f] / std::max(1., g_error[f])));

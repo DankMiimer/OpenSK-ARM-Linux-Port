@@ -27,6 +27,7 @@
 !port/gameinfo.xml
 !tools/
 !tools/osk_etc2.cpp
+!tools/osk_hangs.cpp
 !tools/build_etc2.sh
 !tools/extras.sh
 !tools/package.sh

@@ -20,6 +20,32 @@ FILES = {
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
     "app/app.c": [
+        # what hangs on hinges is solid, and swings (kes_hang.inc.h)
+        ("static void phys_frame(f32 dt) {\n", "#include \"kes_hang.h\"\nstatic void phys_frame(f32 dt) {\n", 1),
+        ("    app_phys_frame(A.col, paused ? 0.f : dt, A.player.pos);\n",
+         "    app_phys_frame(A.col, paused ? 0.f : dt, A.player.pos);\n    if (!paused && A.camera.mode != OSK_CAMERA_FREE) kes_hang_shoves(A.player.pos, A.player.vel);\n", 1),
+        ("static int cb_arrow_thing(const f32 from[3], const f32 dir[3], f32 len, OskRayHit *out) {\n", """static int cb_arrow_thing(const f32 from[3], const f32 dir[3], f32 len, OskRayHit *out) {
+    if (kes_hang_ray(from, dir, len, &out->owner, &out->distance, out->point, out->normal)) {
+        out->terrain = 0, out->shape = NULL, out->tri = OSK_COL_TRI_NONE;
+        return 1;
+    }
+""", 1),
+        ("    u16 m = osk_strike_mat_of(A.col, h);\n    if (m == OSK_CSND_NONE) m = osk_strike_plain(h->terrain);\n    osk_strike_hit(set, m, h->point, 1.f);\n", """    u16 m = osk_strike_mat_of(A.col, h);
+    const u32 hangs = m == OSK_CSND_NONE ? kes_hang_material(h->owner) : 0u;
+    u16 kes_strike_mat(u32 crc);
+    if (hangs) m = kes_strike_mat(hangs);
+    if (m == OSK_CSND_NONE) m = osk_strike_plain(h->terrain);
+    osk_strike_hit(set, m, h->point, 1.f);
+""", 1),
+        ("    if (k) fxe_impact(k, h->point, h->normal, dir, 1);\n}\n/* A spell strikes somebody", "    if (k) fxe_impact(k, h->point, h->normal, dir, !hangs);\n}\n/* A spell strikes somebody", 1),
+        ("            CB.swing_n = 0, CB.swing_power = power, CB.swing_blow = CB.pc.blow_i;\n", """            CB.swing_n = 0, CB.swing_power = power, CB.swing_blow = CB.pc.blow_i;
+            {
+                f32 to[3], right[3], up[3];
+                const f32 head[3] = {A.player.pos[0], A.player.pos[1], A.player.pos[2] + 115.f};
+                osk_camera_basis(&A.camera, to, right, up);
+                kes_hang_knock(bf.first_person ? F->view.cam_pos : head, to, osk_pcombat_reach(&CB.pc, &CB.gmst), power ? 420.f : 260.f);
+            }
+""", 1),
         # a bucket over somebody's head (kes_phys.inc.h)
         ("static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\n",
          "static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\nstatic int kes_los(void *who, const f32 from[3], const f32 to[3]);\n", 1),
@@ -162,6 +188,7 @@ static int unlock(u32 ref, u32 level) {
         (END, '#include "kes_things.inc.h"\n', 1), # what falls on somebody hurts
     ],
     "app/strike_sounds.c": [ # who wades is heard to: the material under his feet is the water's
+        (END, "u16 kes_strike_mat(u32 crc);\nu16 kes_strike_mat(u32 crc) { return mat_of_crc(crc); } /* of a Havok material */\n", 1),
         (END, """
 u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
     f32 z;
@@ -209,6 +236,11 @@ u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
          "    {\"traps/oiltrappuddle01/oiltrappuddle01.nif\", {-64.0f, -64.0f, 0.0f}, {64.0f, 64.0f, 14.0f}, KES_PAD_FIRE},\n", 1),
     ],
     "app/app_props.inc.h": [ # (they have their scripts when something comes to them; the test player walks through oil)
+        ("static void prop_clips_open(void) { /* doors.osk is mounted */\n", "#include \"kes_hang.h\"\nstatic void prop_clips_open(void) { /* doors.osk is mounted */\n    kes_hang_open();\n", 1),
+        ("static const void *app_prop_clip(void *user, u64 mesh, u32 base, u32 *size) {\n", """static const void *app_prop_clip(void *user, u64 mesh, u32 base, u32 *size) {
+    const void *hangs = mesh ? kes_hang_clip(mesh, size) : NULL;
+    if (hangs) return hangs;
+""", 1),
         ("p->pad->kind == OSK_PROP_PAD_THINGS || dx * dx", "p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == KES_PAD_FIRE || dx * dx", 1),
         ("!(a.flags & OSK_DOORF_SCRIPTED) : !osk_prop_pad_find(mesh) &&", "!(a.flags & OSK_DOORF_SCRIPTED) : !(osk_prop_pad_find(mesh) && osk_prop_pad_find(mesh)->kind != KES_PAD_FIRE) &&", 1),
         # what lay on a thing that moved away hung on in the air
@@ -223,6 +255,17 @@ static int app_prop_place(void *user,""", 1),
         ("    osk_prop_col_release(user, slot, cell, ref, at_rest, mesh, world);\n", "    osk_prop_col_release(user, slot, cell, ref, at_rest, mesh, world);\n    kes_ground_moved(cell, ref);\n", 1),
     ],
     "app/app_magic.c": [ # what a spell shows on whoever it strikes (kes_hits.inc.h)
+        ("static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f32 *t) {\n    (void)user;\n    if (!M.col) return 0;\n    OskRayHit hit;\n    if (!osk_collision_raycast(M.col, from, dir, len, &hit)) return 0;\n    *t = hit.distance;\n",
+         """#include "kes_hang.h"
+static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f32 *t) { /* (a sign is in its way, too) */
+    (void)user;
+    if (!M.col) return 0;
+    OskRayHit hit;
+    const int wall = osk_collision_raycast(M.col, from, dir, len, &hit);
+    if (kes_hang_ray(from, dir, wall ? hit.distance : len, &hit.owner, &hit.distance, hit.point, hit.normal)) return *t = hit.distance, 1;
+    if (!wall) return 0;
+    *t = hit.distance;
+""", 1),
         ('#include "app/fx_art.h"\n', '#include "app/fx_art.h"\n#include "actor/body_clips.h"\n#include "kes_parts.h"\n'
          'static int kes_rite(const OskMagicSpell *s, u32 what, int fired);\nstatic void kes_rite_over(void), kes_hits_frame(f32 dt);\nint kes_hit_shown(u32 target, u64 model);\nvoid kes_hits_reset(void);\nstatic void kes_spells_pass(void);\n'
          'void kes_spell_passes(const f32 p0[3], const f32 p1[3], f32 r, u32 by, const OskMagicSpell *s); /* kes_rules_app.inc.h */\n', 1),
@@ -601,7 +644,34 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("        osk_quest_story_dead_body(qs, finder, body.ref);\n", "        osk_quest_story_dead_body(qs, finder, body.ref);\n        if (kes_on_body) kes_on_body(finder, body.ref);\n", 1),
     ],
     # what the player walked into, once it moves (kes_say.inc.h)
+    "app/arrows.c": [ # an arrow in a sign swings with it (kes_hang.inc.h)
+        ("void osk_arrows_update(const OskArrowWorld *w, f32 dt, OskArrowHitFn fn, void *user) {\n", "#include \"kes_hang.h\"\nvoid osk_arrows_update(const OskArrowWorld *w, f32 dt, OskArrowHitFn fn, void *user) {\n", 1),
+        ("        if (a->st == 2) continue;", "        if (a->st == 2 && a->stuck_actor_ref) kes_hang_carries(a->stuck_actor_ref, (u32)a->limb, a->stuck_offset, a->stuck_dir, a->pos, a->dir);\n        if (a->st == 2) continue;", 1),
+        ("            a->st = 2;\n            a->stuck_actor_ref = 0;\n", "            a->st = 2;\n            u32 part = 0;\n            a->stuck_actor_ref = kes_hang_holds(a->pos, a->dir, rh.owner, &part, a->stuck_offset, a->stuck_dir);\n            a->limb = part;\n", 1),
+    ],
+    "world/world_prop_anim.c": [ # a sequence whose parts are where kes_hang.inc.h has them; what one bumps into is there, too
+        ("osk_prop_anim_sample(p->clip, ", "kes_prop_sample(p, ", 6),
+        ("} Prop;\n", """} Prop;
+#include "kes_hang.h"
+static int kes_prop_sample(const Prop *p, const OskPropTrack *t, f32 at, f32 m[12]) {
+    return t->flags >> 8 ? kes_hang_sample(p->form, (t->flags >> 8) - 1u, m) : osk_prop_anim_sample(p->clip, t, at, m);
+}
+""", 1),
+        ("    if (!H.has_col || !H.col.place) return;\n", "    u32 kes_n;\n    const OskPropTrack *kes_t = prop_tracks(p, &kes_n);\n    if (!H.has_col || !H.col.place || (kes_n && kes_t[0].flags >> 8)) return;\n", 1),
+    ],
     "app/app_physics.c": [
+        # what hangs on hinges is solid, and swings (kes_hang.inc.h)
+        ("static u32 s_impacts;\n", "static u32 s_impacts;\n#include \"kes_hang.inc.h\"\n", 1),
+        ("return M.ok && M.nnear > 0; }\n", "return M.ok && (M.nnear > 0 || HG.near > 0); }\n", 1),
+        ("    osk_phys_clear();\n    osk_phys_set_table(NULL, 0);\n", "    hang_close();\n    osk_phys_clear();\n    osk_phys_set_table(NULL, 0);\n", 1),
+        ("    osk_phys_clear();\n    M.nmv = 0;\n", "    hang_clear();\n    osk_phys_clear();\n    M.nmv = 0;\n", 1),
+        ("    if (!M.ok || !c) return;\n", "    if (!M.ok || !c) return;\n    hang_cell(event, c);\n", 1),
+        ("    const u64 t1 = osk_time_us();\n    osk_phys_step(", "    hang_frame(dt, player_pos);\n    const u64 t1 = osk_time_us();\n    osk_phys_step(", 1),
+        ("    if (!M.ok || force <= 0.f) return 0;\n    u32 hit = 0;\n", "    if (!M.ok || force <= 0.f) return 0;\n    u32 hit = hang_all(hang_blast_to, &(const HangBlast){c, radius, force});\n", 1),
+        ("    if (!M.ok || to_d <= from_d || force <= 0.f) return 0;\n    u32 hit = 0;\n",
+         "    if (!M.ok || to_d <= from_d || force <= 0.f) return 0;\n    u32 hit = hang_all(hang_wave_to, &(const HangWave){origin, dir, from_d, to_d, half, force});\n", 1),
+        ("    const s32 i = force > 0.f ? loose_at(at, reach) : -1;\n", "    if (M.ok && hang_blow(at, dir, force, whole ? reach * 0.5f : reach, whole)) return 1;\n    const s32 i = force > 0.f ? loose_at(at, reach) : -1;\n", 1),
+        ("    const s32 best = loose_at(at, reach);\n    if (best < 0) return 0;\n", "    if (M.ok) hang_hit(at, vel, reach);\n    const s32 best = loose_at(at, reach);\n    if (best < 0) return 0;\n", 1),
         ("                if (touched(k, ch)) body_of(M.near[i], 0);\n", "                if (touched(k, ch)) {\n                    body_of(M.near[i], 0);\n                    if (j == 0) s_kes_walked = M.near[i] + 1u;\n                }\n", 1),
         ("void app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", "static u32 s_kes_walked;\nvoid app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", 1),
         (END, """int kes_knocked(void);

@@ -9,7 +9,8 @@
 #   killmoves.osk            and one more animation for two, getting up on Odahviing; and the beat of a dragon's wing to its left and right
 #   actors_npc.osk           again, with eyelids: the game shuts eyes by moving the points of the face (its morphs BlinkLeft, BlinkRight), which
 #                            upstream leaves out; here each eye's are a bone at the head, as upstream has the jaw
-#   doors.osk                again, with the scaffold of the rock traps that breaks (upstream has it stand for ever, and the rocks with it)
+#   doors.osk                again, with the scaffold of the rock traps that breaks (upstream has it stand for ever, and the rocks with it);
+#                            and the signs of shops and inns in parts, with their weights and hinges, so that they swing (osk_hangs.cpp)
 #   pvs.osk                  what can be seen from where in the walled cities (upstream's own, which takes 1-2 hours there: here on the
 #                            processor's cores, 40-90 minutes). NO_PVS=1 leaves it out; the port runs without it, slower in cities.
 # UPSTREAM: the OpenSK-Vita checkout; HOST: the folder where its tools were built (it has tools/oskc/osk-hud)
@@ -18,6 +19,7 @@ if [[ $# != 4 ]]; then
     echo "Usage: bash extras.sh UPSTREAM HOST SKYRIM_DATA CONVERTED_DATA" >&2
     exit 2
 fi
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 osk=$(realpath "$1") host=$(realpath "$2") game=$(realpath "$3") data=$(realpath "$4") t=$(realpath "$2")/tools/oskc
 [[ -f "$game/Skyrim.esm" && -f "$data/opensk_manifest.txt" ]] || { echo "No Skyrim.esm in $game or no opensk_manifest.txt in $data" >&2; exit 1; }
 w=$(mktemp -d) n=$(nproc)
@@ -359,7 +361,13 @@ E
 g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" \
     -I"$osk/third_party/meshoptimizer/src" "$osk/tools/oskc/main_doors.cpp" "$w/prop_parts.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a \
     -lpthread -lm -o "$w/osk-doors"
-"$w/osk-doors" --data "$game" --variants "$data/mesh_variants.txt" --out "$w/doors.osk" --textures-needed "$w/doors_textures.txt" > "$w/doors.log" 2>&1 || { tail -5 "$w/doors.log"; exit 1; }
+"$w/osk-doors" --data "$game" --variants "$data/mesh_variants.txt" --out "$w/rest.osk" --textures-needed "$w/doors_textures.txt" > "$w/doors.log" 2>&1 || { tail -5 "$w/doors.log"; exit 1; }
+g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" "$here/osk_hangs.cpp" \
+    "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-hangs"
+lists=()
+for l in meshes_needed worlds_meshes_needed interiors_meshes_needed; do [[ -f "$data/$l.txt" ]] && lists+=("$data/$l.txt"); done
+"$w/osk-hangs" "$game" "$w/hangs.osk" "${lists[@]}" > "$w/hangs.log" || { tail -5 "$w/hangs.log"; exit 1; }
+python3 "$osk/scripts/pak_merge.py" "$w/doors.osk" "$w/rest.osk" "$w/hangs.osk" > /dev/null
 put doors.osk
 
 rm -f "$data/worn.osk" "$data/worn_tex.osk" # what this script made before upstream 1.2.0 had its wardrobe.osk

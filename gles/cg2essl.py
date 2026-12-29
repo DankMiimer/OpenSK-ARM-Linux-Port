@@ -482,6 +482,34 @@ def slanted(path, text):
 """ + body[at:]
 
 
+def soft_skin(path, text):
+    """Light goes a little into skin and comes out behind the edge of the shade. The original adds that for every lamp, upstream for the
+    sun only: a lamp from the side drew its edge down the middle of a face. The formula is the sun's (inc_litnm_vert.cg)"""
+    abi = open(os.path.join(os.path.dirname(path), "shader_abi.h"), encoding="utf-8").read()
+    row = re.search(r"#define\s+OSK_M_PARAMS\s+(\d+)", abi)
+    lamp = r"(\(half3\)uFrame\[[^]]+\]\.rgb)"
+    two = (r"half2 nd = max\((half2\(dot\(n, vL0\.xyz\), dot\(n, vL1\.xyz\)\)), \(half2\)0\.0\);\s*half2 k = [^;]+;\s*direct \+= " + lamp + r" \* k\.x \+\s*" + lamp + r" \* k\.y;",
+           r"half2 kes_a = \1 * rsqrt(max(dd, (half2)0.0001)), kes_f = saturate((half2)1.0 - dd);"
+           r" half2 k = kes_f * max(kes_a, (half2)0.0), kes_s = kes_f * kes_soft(kes_a, (half)uMat[%s].z);"
+           r" direct += \2 * k.x + \3 * k.y + ss.rgb * (\2 * kes_s.x + \3 * kes_s.y);")
+    one = (r"direct \+= " + lamp + r" \* \(saturate\(\(half\)1\.0 - d0\) \* rsqrt\(max\(d0, \(half\)0\.0001\)\) \* max\(dot\(n, vL0\.xyz\), \(half\)0\.0\)\);",
+           r"half kes_a = dot(n, vL0.xyz) * rsqrt(max(d0, (half)0.0001)), kes_f = saturate((half)1.0 - d0);"
+           r" direct += \1 * (kes_f * max(kes_a, (half)0.0)) + ss.rgb * \1 * (kes_f * kes_soft((half2)kes_a, (half)uMat[%s].z).x);")
+    head, main, body = text.rpartition("half4 main(")
+    found = 0
+    for old, new in (two, one):
+        if row:
+            body, n = re.subn(old, new.replace("%s", row[1]), body)
+            found += n
+    if not main or found != 1:
+        raise SystemExit(path + ": another version of OpenSK-Vita?")
+    return head + """half2 kes_soft(half2 a, half w) {
+    half2 s = saturate((a + w) / ((half)1.0 + w)), c = saturate(a);
+    return saturate(s * s * ((half)3.0 - (half)2.0 * s) - c * c * ((half)3.0 - (half)2.0 * c));
+}
+""" + main + body
+
+
 def source(path, defines):
     """the program's text, with our changes"""
     text = cpp.run(path, [os.path.dirname(path)], defines)
@@ -495,6 +523,8 @@ def source(path, defines):
         text = slanted(path, text)
     if re.fullmatch(r"lit(nm)?_(?!.*(at_|facegen|tint|eye|veil)).*f\.cg", os.path.basename(path)) and "OSK_ALPHA_TEST=1" not in defines: # paving, floors, walls: one sample, but a sharper one
         text = text.replace("tex2D(uDiffuse, vUV)", "kes_lean(uDiffuse, vUV)")
+    if re.fullmatch(r"litnm_.*_ss_.*pl[12]_.*f\.cg", os.path.basename(path)):
+        text = soft_skin(path, text)
     if os.path.basename(path).startswith("lit_decal_at_"): # paving, straw, dirt laid over the ground: blended, but there or not there, in steps
         text, n = re.subn(r"\ba = \(a > (\(half\)uMat\[[^]]+\]\.x)\) \? \(half\)1\.0 : \(half\)0\.0;",
                           r"float kes_a = a; a = (half)saturate((kes_a - \1) / max(abs(ddx(kes_a)) + abs(ddy(kes_a)), 0.004) + 0.5);", text)
