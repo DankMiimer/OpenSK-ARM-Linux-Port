@@ -52,5 +52,9 @@ void kes_notice(float right); /* one of them reaches so far over it */
 float kes_ui_book(void); /* how much larger the open book is */
 void kes_prompt(const float *first, size_t stride, unsigned n); /* what stands under the crosshair (x, y, w, h each): stays together there */
 void kes_place(float *xy, size_t stride, int fixed); /* moves a quad's four corners (x, y, u, v); fixed: it is the local map */
+/* water (kes_water.inc.h) */
+#define KES_RING 255 /* OskGfxDecal.quarter: no mark but a ring that spreads on water (kes_rings.inc.h) */
+struct OskCollisionWorld;
+unsigned short kes_strike_ground(const struct OskCollisionWorld *w, const float pos[3]); /* osk_strike_ground, or water where he wades */
 
 #endif

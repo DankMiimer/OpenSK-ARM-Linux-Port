@@ -7,6 +7,9 @@
 #                            thickness of its skin, which upstream leaves off, so what was touched sank into tables by up to 3.5 units;
 #                            and buckets, kettles and baskets hollow (upstream stops at eight pieces)
 #   killmoves.osk            and one more animation for two, getting up on Odahviing; and the beat of a dragon's wing to its left and right
+#   actors_npc.osk           again, with eyelids: the game shuts eyes by moving the points of the face (its morphs BlinkLeft, BlinkRight), which
+#                            upstream leaves out; here each eye's are a bone at the head, as upstream has the jaw
+#   doors.osk                again, with the scaffold of the rock traps that breaks (upstream has it stand for ever, and the rocks with it)
 #   pvs.osk                  what can be seen from where in the walled cities (upstream's own, which takes 1-2 hours there: here on the
 #                            processor's cores, 40-90 minutes). NO_PVS=1 leaves it out; the port runs without it, slower in cities.
 # UPSTREAM: the OpenSK-Vita checkout; HOST: the folder where its tools were built (it has tools/oskc/osk-hud)
@@ -234,6 +237,130 @@ E
 "$t/osk-anim" convert "$game/Skyrim - Animations.bsa" "$w/pairs.osk" "$w/pairs.md" "$w/pairs.txt" > /dev/null
 python3 "$osk/scripts/pak_merge.py" "$w/killmoves.osk" "$data/killmoves.osk" "$w/pairs.osk" > /dev/null
 put killmoves.osk
+
+python3 - "$osk/tools/oskc/skin.cpp" "$w/skin.cpp" <<'E'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+for a, b in (("// Influences of one vertex -> 4 (mesh bone, u8 weight) pairs summing to 255.\n", """/* An eyelid, from the head part's morph of that name: the points that move most fitted with one affine map of where they are
+ * (d = m p), each taking the share of it that comes nearest to its own way. */
+struct LidFit {
+    bool ok = false;
+    f32 m[12];
+};
+LidFit fit_lid(const std::vector<f32> &pos, const TriFile *t, const char *name, std::vector<f32> &share) {
+    LidFit f;
+    const size_t nv = pos.size() / 3;
+    const TriMorph *mo = nullptr;
+    if (t && t->vertex_count == nv)
+        for (const TriMorph &m : t->morphs)
+            if (m.name == name && m.delta.size() == nv * 3) mo = &m;
+    if (!mo) return f;
+    double off[3] = {0, 0, 0}, e = 0, c[3] = {0, 0, 0}, mx = 0; // (the same points in the same order? as for the jaw)
+    for (size_t i = 0; i < nv * 3; i++) off[i % 3] += (pos[i] - t->pos[i]) / (double)nv;
+    for (size_t i = 0; i < nv * 3; i++) e += std::fabs(pos[i] - t->pos[i] - off[i % 3]) / (3.0 * nv);
+    if (e > 1.5) return f;
+    const std::vector<f32> d = jaw_deltas(*mo, nv);
+    std::vector<double> l(nv), h(nv, 0.0);
+    for (size_t i = 0; i < nv; i++) l[i] = std::sqrt((double)dot3(&d[i * 3], &d[i * 3])), mx = std::max(mx, l[i]);
+    if (mx < 0.25) return f; // (brows)
+    size_t n = 0;
+    for (size_t i = 0; i < nv; i++) {
+        if (!(l[i] > 0.3 * mx)) continue;
+        h[i] = l[i] / mx, n++;
+        for (int k = 0; k < 3; k++) c[k] += pos[i * 3 + k];
+    }
+    if (n < 4) return f;
+    for (double &k : c) k /= (double)n;
+    double x[4][3];
+    for (int turn = 0; turn < 12; turn++) {
+        double A[4][7] = {{0}}, sum = 0;
+        for (size_t i = 0; i < nv; i++) {
+            if (!(l[i] > 0.3 * mx)) continue;
+            const double q[4] = {pos[i * 3] - c[0], pos[i * 3 + 1] - c[1], pos[i * 3 + 2] - c[2], 1.0}, w = h[i] * h[i];
+            sum += w;
+            for (int r = 0; r < 4; r++) {
+                for (int k = 0; k < 4; k++) A[r][k] += w * q[r] * q[k];
+                for (int k = 0; k < 3; k++) A[r][4 + k] += w * q[r] * d[i * 3 + k] / std::max(h[i], 0.05);
+            }
+        }
+        for (int r = 0; r < 3; r++) A[r][r] += 0.004 * sum;
+        A[3][3] += 1e-9;
+        for (int p = 0; p < 4; p++) // (symmetric and positive: no pivoting needed)
+            for (int r = p + 1; r < 4; r++) {
+                const double g = A[r][p] / A[p][p];
+                for (int k = p; k < 7; k++) A[r][k] -= g * A[p][k];
+            }
+        for (int k = 0; k < 3; k++)
+            for (int r = 3; r >= 0; r--) {
+                x[r][k] = A[r][4 + k];
+                for (int j = r + 1; j < 4; j++) x[r][k] -= A[r][j] * x[j][k];
+                x[r][k] /= A[r][r];
+            }
+        for (size_t i = 0; i < nv; i++) {
+            double dd = 0, DD = 0;
+            for (int k = 0; k < 3; k++) {
+                const double D = (pos[i * 3] - c[0]) * x[0][k] + (pos[i * 3 + 1] - c[1]) * x[1][k] + (pos[i * 3 + 2] - c[2]) * x[2][k] + x[3][k];
+                dd += D * d[i * 3 + k], DD += D * D;
+            }
+            h[i] = l[i] > 0.02 ? std::max(0.0, std::min(1.0, dd / std::max(DD, 1e-6))) : 0.0;
+        }
+    }
+    for (int k = 0; k < 3; k++) {
+        f.m[k * 4 + 3] = (f32)(x[3][k] - x[0][k] * c[0] - x[1][k] * c[1] - x[2][k] * c[2]);
+        for (int j = 0; j < 3; j++) f.m[k * 4 + j] = (f32)x[j][k];
+    }
+    for (int k = 0; k < 12; k++) if (!std::isfinite(f.m[k])) return f;
+    share.assign(h.begin(), h.end());
+    f.ok = true;
+    return f;
+}
+
+// Influences of one vertex -> 4 (mesh bone, u8 weight) pairs summing to 255.
+"""),
+             ("        // bind-pose check: sum_i w_i * BoneWorld_i * InvBind_i * p == p (NiSkinData weights when present)\n", """        // the eyelids, a bone each
+        for (const char *eye : {"BlinkLeft", "BlinkRight"}) {
+            M lib;
+            std::vector<f32> part;
+            const LidFit lid = opt.expression_tri ? fit_lid(g.pos, opt.expression_tri(g.name), eye, part) : LidFit();
+            if (!lid.ok || !head_ib(g, lib)) continue;
+            MeshBone b{kHead, lib, std::string("OSKLID", 6)};
+            b.tail.append((const char *)lid.m, sizeof lid.m);
+            const u16 lb = (u16)bones.size();
+            bones.push_back(b);
+            for (Unit &u : units)
+                for (size_t i = 0; i < u.gvert.size(); i++) {
+                    const f32 j = part[u.gvert[i]];
+                    if (j <= 0.02f) continue;
+                    f32 sum = 0;
+                    for (auto &bw : u.inf[i]) sum += bw.second, bw.second *= 1.f - j;
+                    u.inf[i].push_back({lb, j * (sum > 0 ? sum : 1.f)});
+                }
+        }
+        // bind-pose check: sum_i w_i * BoneWorld_i * InvBind_i * p == p (NiSkinData weights when present)
+""")):
+    assert t.count(a) == 1, "another version of OpenSK-Vita? " + a
+    t = t.replace(a, b)
+open(sys.argv[2], "w", encoding="utf-8").write(t)
+E
+g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" \
+    -I"$osk/third_party/meshoptimizer/src" "$osk/tools/oskc/main_skin.cpp" "$w/skin.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a -lpthread -lm -o "$w/osk-skin"
+mkdir "$w/npc" # (it ends with 1 for the few models in the list that have no bones)
+"$w/osk-skin" --outdir "$w/npc" --data "$game" --list "$data/actors_meshes_needed.txt" --variants "$data/actors_variants.txt" --anims "$data/anims.osk" \
+    --out "$w/actors_npc.osk" --report "$w/actors_npc_report" --lip --threads "$n" > "$w/npc.log" || [[ -s "$w/actors_npc.osk" ]] || { tail -5 "$w/npc.log"; exit 1; }
+put actors_npc.osk
+
+python3 - "$osk/tools/oskc/prop_parts.cpp" "$w/prop_parts.cpp" <<'E'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+a = '    {"astrolabe/lens/", "Open", "seq0", FORTH},'
+assert t.count(a) == 1, "another version of OpenSK-Vita? " + a
+open(sys.argv[2], "w", encoding="utf-8").write(t.replace(a, '    {"riggedrockfall/", "Break", "break", FORTH},\n' + a))
+E
+g++ -O2 -std=gnu++17 -DOSK_HOST=1 -D_GNU_SOURCE=1 -I"$host/generated" -I"$osk/tools/oskc" -I"$osk/tools" -I"$osk/shared/include" -I"$osk/engine" \
+    -I"$osk/third_party/meshoptimizer/src" "$osk/tools/oskc/main_doors.cpp" "$w/prop_parts.cpp" "$t/liboskc_lib.a" -lz "$host"/engine/libosk_{game,world,asset,platform,anim,combat,core}.a \
+    -lpthread -lm -o "$w/osk-doors"
+"$w/osk-doors" --data "$game" --variants "$data/mesh_variants.txt" --out "$w/doors.osk" --textures-needed "$w/doors_textures.txt" > "$w/doors.log" 2>&1 || { tail -5 "$w/doors.log"; exit 1; }
+put doors.osk
 
 rm -f "$data/worn.osk" "$data/worn_tex.osk" # what this script made before upstream 1.2.0 had its wardrobe.osk
 

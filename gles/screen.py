@@ -148,6 +148,37 @@ static int unlock(u32 ref, u32 level) {
          "            ad.heading = d[i].heading;\n        }\n        if (ad.kind != 1 || !kes_busy(d[i].ref)) osk_actors_set_directive(d[i].ref, &ad);\n", 1),
         ("    if (quiet || CB.pc.dead || (osk_quest_app_sys() && osk_quest_actor_in_scene(", "    if (quiet || CB.pc.dead || kes_told_to_go() || (osk_quest_app_sys() && osk_quest_actor_in_scene(", 1),
         (END, '#include "kes_say.inc.h"\n', 1),
+        # water: splashes, rings, the sound of steps in it (kes_water.inc.h)
+        ("static void cb_arrow_through(const f32 from[3], const f32 to[3], const f32 vel[3]) {\n",
+         "static void kes_arrow_wet(const f32 from[3], const f32 to[3]);\nstatic void kes_water_frame(f32 dt);\nstatic void kes_things_frame(f32 dt);\n"
+         "static void cb_arrow_through(const f32 from[3], const f32 to[3], const f32 vel[3]) {\n    kes_arrow_wet(from, to);\n", 1),
+        ("    if (!app_paused()) fxe_frame_update(dt, &F->view);\n", "    if (!app_paused()) fxe_frame_update(dt, &F->view), kes_water_frame(dt), kes_things_frame(dt);\n", 1),
+        ("o.running, e, osk_strike_ground(A.col, pos), pos, 1.f);", "o.running, e, kes_strike_ground(A.col, pos), pos, 1.f);", 1),
+        ("CB.ground_mat = osk_strike_ground(A.col, A.player.pos)", "CB.ground_mat = kes_strike_ground(A.col, A.player.pos)", 1),
+        ("    if (A.player.swimming && !swam && fell < -200.f) cb_named_sound(\"FSTPlayerWaterJumpDown\", A.player.pos); /* he fell in */\n", "", 1),
+        ("    static u8 swam;\n    static f32 fell;\n", "", 1),
+        ("    swam = A.player.swimming, fell = A.player.vel[2];\n", "", 1),
+        (END, '#include "kes_water.inc.h"\n', 1),
+        (END, '#include "kes_things.inc.h"\n', 1), # what falls on somebody hurts
+    ],
+    "app/strike_sounds.c": [ # who wades is heard to: the material under his feet is the water's
+        (END, """
+u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
+    f32 z;
+    const u16 wet = mat_of_crc(1024582599u); /* SKY_HAV_MAT_WATER */
+    return wet != OSK_CSND_NONE && w && osk_collision_water_height(w, pos, &z) && z > pos[2] + 3.f ? wet : osk_strike_ground(w, pos);
+}
+""", 1),
+    ],
+    "app/app_mount.inc.h": [("event, osk_strike_ground(A.col, s_mount.pos)", "event, kes_strike_ground(A.col, s_mount.pos)", 1)],
+    "app/app_beast.inc.h": [("name, osk_strike_ground(A.col, BF.pos)", "name, kes_strike_ground(A.col, BF.pos)", 1)],
+    "gfx/vita/gfx_decal.c": [ # rings on water (kes_rings.inc.h)
+        ("static Decal s_pool[OSK_GFX_MAX_DECALS];\n", "static Decal s_pool[OSK_GFX_MAX_DECALS];\n"
+         "static void kes_rings_clear(void);\nstatic void kes_rings_update(f32 dt);\nstatic u32 kes_ring_add(const OskGfxDecal *d);\n", 1),
+        ("    if (!d) return 0;\n    if (d->was) {\n", "    if (!d) return 0;\n    if (d->quarter == KES_RING) return kes_ring_add(d);\n    if (d->was) {\n", 1),
+        ("void osk_gfx_decal_clear(void) { memset(s_pool, 0, sizeof s_pool); }", "void osk_gfx_decal_clear(void) { memset(s_pool, 0, sizeof s_pool), kes_rings_clear(); }", 1),
+        ("    if (!(dt > 0.f) || dt > 1.f) return;\n", "    if (!(dt > 0.f) || dt > 1.f) return;\n    kes_rings_update(dt);\n", 1),
+        (END, '#include "kes_rings.inc.h"\n', 1),
     ],
     "app/app_visual.inc.h": [ # a crypt full of draugr: eyes, and the rest
         ("u32 ref[64], rfct[64], target[64];\n        f32 left[64], at[3];", "static u32 ref[256], rfct[256], target[256];\n        static f32 left[256];\n        f32 at[3];", 1),
@@ -163,6 +194,12 @@ static int unlock(u32 ref, u32 level) {
          "            const u64 one = W.room_links[r];\n"
          "            u32 other = a == r ? b : b == r ? a : (a != ROOM_NONE && (one >> a & 1u)) ? b : (b != ROOM_NONE && (one >> b & 1u)) ? a : ROOM_NONE;\n", 1),
     ],
+    "world/world_prop_havok.h": [ # the scaffold that holds a trap's rocks: it never broke, and they lay on it (its parts' ways: tools/extras.sh)
+        ("#define PH_ROW(word, axis,", """static const OskPropHavokSeq kPhScaffoldSeq[] = {PH_QUIET("Break", .3333f), PH_QUIET("Reset", 0.f)};
+#define PH_ROW(word, axis,""", 1),
+        ('    PH_ROW("@hang/mace", 1,', '    PH_ROW("riggedrockfall/", 2, 0.f, 0.f, 0.f, kPhScaffoldSeq),\n    PH_ROW("@hang/mace", 1,', 1),
+        ('over[] = {"spinningrailblade/",', 'over[] = {"riggedrockfall/", "spinningrailblade/",', 1),
+    ],
     "world/world_prop_pad.h": [ # the rest of the models that are a zone themselves: gas and spilt oil, the beehives of Goldenglow, a forge's fire
         ("static const OskPropPad kOskPropPad[] = {\n", "#define KES_PAD_FIRE 4 /* it catches fire (kes_rules_app.inc.h) */\nstatic const OskPropPad kOskPropPad[] = {\n"
          "    {\"clutter/beehive/beehive01.nif\", {-115.0f, -115.0f, 77.0f}, {115.0f, 115.0f, 307.0f}, KES_PAD_FIRE},\n"
@@ -174,6 +211,16 @@ static int unlock(u32 ref, u32 level) {
     "app/app_props.inc.h": [ # (they have their scripts when something comes to them; the test player walks through oil)
         ("p->pad->kind == OSK_PROP_PAD_THINGS || dx * dx", "p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == KES_PAD_FIRE || dx * dx", 1),
         ("!(a.flags & OSK_DOORF_SCRIPTED) : !osk_prop_pad_find(mesh) &&", "!(a.flags & OSK_DOORF_SCRIPTED) : !(osk_prop_pad_find(mesh) && osk_prop_pad_find(mesh)->kind != KES_PAD_FIRE) &&", 1),
+        # what lay on a thing that moved away hung on in the air
+        ("static int app_prop_place(void *user,", """void kes_phys_ground(const f32 ball[4], int wakes); /* kes_phys.inc.h */
+static void kes_ground_moved(u32 cell, u32 ref) {
+    const OskWorldCell *c = osk_world_cell(cell);
+    OskWorldPropState st;
+    if (c && ref < c->ref_count) kes_phys_ground(c->refs[ref].sphere, !osk_world_prop_state(c->refs[ref].form_id, &st) || !st.animating || st.time < 0.1f);
+}
+static int app_prop_place(void *user,""", 1),
+        ("    s->tick = s_solid_tick;\n    s_solid_moving++;\n", "    s->tick = s_solid_tick;\n    s_solid_moving++;\n    kes_ground_moved(cell, ref);\n", 1),
+        ("    osk_prop_col_release(user, slot, cell, ref, at_rest, mesh, world);\n", "    osk_prop_col_release(user, slot, cell, ref, at_rest, mesh, world);\n    kes_ground_moved(cell, ref);\n", 1),
     ],
     "app/app_magic.c": [ # what a spell shows on whoever it strikes (kes_hits.inc.h)
         ('#include "app/fx_art.h"\n', '#include "app/fx_art.h"\n#include "actor/body_clips.h"\n#include "kes_parts.h"\n'
@@ -325,6 +372,28 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "        if (s_fp_vp) kes_arm_rows((float *)vb + p->draw.offset);\n"
          "        if (p->model.param) write_model_rows((float *)vb + p->model.offset, it, m, view); /* terrain_pl4_v */\n", 1),
         ("    memset(s_shade_ub, 0, sizeof s_shade_ub);", "    kes_arm_begin(view);\n    memset(s_shade_ub, 0, sizeof s_shade_ub);", 1),
+        # rings on water: after it, before what is seen through (kes_rings.inc.h)
+        ("/* Effect shaders over bodies (OskMembraneItem)", """int kes_rings_draw(const OskFrameView *v, GfxSubDraw *d);
+static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
+    static GfxMeshObj quads;
+    static f32 w[12];
+    GfxSubDraw d;
+    if (g_gfx.dbg || !kes_rings_draw(view, &d)) return;
+    fp_viewport_reset();
+    memset(w, 0, sizeof w);
+    w[0] = w[5] = w[10] = 1.0f, w[3] = view->cam_pos[0], w[7] = view->cam_pos[1], w[11] = view->cam_pos[2];
+    OskDrawItem it = {0};
+    it.pass = OSK_PASS_TRANSLUCENT, it.world = w;
+    for (int a = 0; a < 3; a++) quads.pos_scale[a] = GFX_DECAL_RANGE / 32767.0f;
+    s_draw_lset = 0;
+    abi_draw(&it, &quads, &d, d.program, view, frame_ub, NULL);
+}
+
+/* Effect shaders over bodies (OskMembraneItem)""", 1),
+        ("    int decals_done = 0; ", "    int rings_done = 0;\n    int decals_done = 0; ", 1),
+        ("{ draw_sky(view, frame_ub); sky_done = 1; }\n", "{ draw_sky(view, frame_ub); sky_done = 1; }\n"
+         "                if (!rings_done && frame_ub && (it->sort_key >> OSK_SORT_PASS_SHIFT) > OSK_PASS_WATER && at_phase != 1) { draw_rings(view, frame_ub); rings_done = 1; }\n", 1),
+        ("    if (!sky_done && frame_ub) draw_sky(view, frame_ub);\n", "    if (!sky_done && frame_ub) draw_sky(view, frame_ub);\n    if (!rings_done && frame_ub) draw_rings(view, frame_ub);\n", 1),
     ],
     "app/fx_art.c": [ # a glow is not drawn nearer the eye where it can fade out before what is behind it (cg2essl.py, kes_fade)
         ("#define ART_MAX 48\n", "#define ART_MAX 160\n", 1),
@@ -656,6 +725,24 @@ static void bark_done(void) {
         ("clampf(subtitles, 1.f, OSK_HUD_SUBTITLE_SCALE_MAX)", "clampf(subtitles * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SUBTITLE_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
     ],
     "actor/actor.c": [
+        # people blink (kes_lids.inc.h)
+        ("    JawEntry *jaw;            /* [JAW_ENTRIES] (heap) when jaw_n */\n",
+         "    JawEntry *jaw;            /* [JAW_ENTRIES] (heap) when jaw_n */\n    u32 lid_n;\n    struct KesLid *lid;\n", 1),
+        ("static void skin_parse(SkinSlot *s) {\n", "#include \"kes_lids.inc.h\"\nstatic void skin_parse(SkinSlot *s) {\n", 1),
+        ("    s->jaw_n = 0;\n", "    s->jaw_n = 0;\n    s->lid_n = 0;\n", 1),
+        ("            int k = osk_anim_skeleton_find(&S->skel, osk_anim_name_hash(nm));\n            if (k >= 0) skel = (u16)k;\n",
+         "            kes_lid_read(s, (u16)j, nm, nl, n - (name_off[b] - base));\n"
+         "            int k = osk_anim_skeleton_find(&S->skel, osk_anim_name_hash(nm));\n            if (k >= 0) skel = (u16)k;\n", 1),
+        ("                if (s->jaw) osk_heap_free(G.heap, s->jaw);\n", "                if (s->jaw) osk_heap_free(G.heap, s->jaw);\n                if (s->lid) osk_heap_free(G.heap, s->lid);\n", 1),
+        ("a->pal_cache + a->pal_cache_off[m], (size_t)s->entries * sizeof(OskAnimMat34));\n",
+         "a->pal_cache + a->pal_cache_off[m], (size_t)s->entries * sizeof(OskAnimMat34));\n"
+         "                if (s->lid_n && a->facial.blink > 0.f) kes_lids_close(s, a->pal[m], a->facial.blink);\n", 1),
+        ("                a->pal_cache_used = (u16)(off + s->entries);\n            }\n",
+         "                a->pal_cache_used = (u16)(off + s->entries);\n            }\n"
+         "            if (s->lid_n && a->facial.blink > 0.f) kes_lids_close(s, a->pal[m], a->facial.blink);\n", 1),
+        ("a->emo_strength, &a->blink_t, &a->gesture_phase,\n                                   sleeping, dt);\n",
+         "a->emo_strength, NULL, &a->gesture_phase,\n                                   sleeping, dt);\n"
+         "            a->facial.blink = a->combat_dead ? 0.f : sleeping ? 1.f : kes_blink(&a->blink_t, a->ref_id, dt);\n", 1),
         # a dragon beats with the wing on that side, by its own clips, which upstream did not have (tools/extras.sh)
         ("       CLIP_D_TINHALE, CLIP_D_TFLAME, /*", "       CLIP_D_TINHALE, CLIP_D_TFLAME, CLIP_D_WINGL, CLIP_D_WINGR, /*", 1),
         ("    OSK_DRAGON_CLIP_TOWER_INHALE, OSK_DRAGON_CLIP_TOWER_FLAME};\n",
