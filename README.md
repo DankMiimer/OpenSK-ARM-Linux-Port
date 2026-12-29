@@ -45,6 +45,7 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 - `gles/kes_pad.c`: Xbox buttons, in play, in the menus and on the pictures of buttons; PlayStation's as a choice.
 - `gles/kes_*.c`: screen, buttons, sound and the few system calls the program uses, through SDL2. EGL and OpenGL ES are looked up when the program starts, and only old names of glibc are used, so that one file fits every system.
 - `gles/include/psp2/`: declarations of just those calls, written for this project. No Vita SDK is needed.
+- `gles/kes_places.inc.h`, `kes_sides.inc.h`, `kes_round.inc.h`, `kes_rules_ai.inc.h`: people about the house. They leave a chair on a side the game leaves open, not into the table in front of it; they walk, unless the game says that they hurry; guards, bandits and housewives go their rounds from point to point and stay at each as long as the game says; they stroll to where there is floor, not into shelves and walls; they keep a seat for a minute or two; and who is held up by a table, or cannot get any nearer to where they are going, no longer trembles or stands there for good. Where the sides, points and times are is read from your converted data when the game starts.
 - `gles/kes_phys.inc.h`: a bucket, a basket or a kettle put over a person's head stays there and blocks what they see, as in the original, and falls off once they walk away.
 - `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, menus and letters in finer pixels (they are drawn twice as large as on a Vita), loose things that do not sink into tables, and what can be seen from where in the walled cities.
 - `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four.
@@ -67,7 +68,7 @@ What it does to stay there: tiny things in the distance are left out, the world 
 
 Walking in eight of those saved games, at 640 × 480, with the version before: 39.1 fps on average on the RG DS, the lowest two or three seconds 35; 37.5 on the R36S, the lowest 29. In those two and a half minutes, with the eight saved games being loaded, about 100 pictures took longer than 45 ms on the R36S, and about 40 on the RG DS and the RG34XX SP.
 
-With OpenSK-Vita 1.3.0, on the RG34XX SP, walking in twelve of the same saved games: 39.1 fps on average, as before. One of the twelve became slower, 36 fps where it had 38.
+With OpenSK-Vita 1.3.0, on the RG34XX SP, walking in twelve of the same saved games: 39.1 fps on average, as before. One of the twelve became slower, 36 fps where it had 38. With the changes to how people move about: 38.9.
 
 The first time a shader is needed it has to be built, and the picture stands still: for a third of a second on the RG34XX SP, longer on an R36S, and a new place needs several: up to four seconds together, or seven on the R36S. So the first start builds those of most places before the game begins, behind a bar that shows how far it is: a minute and three quarters on the RG34XX SP. After that they are loaded on the title screen and while a place is loaded. What was needed and is not among them is noted in `opensk/cache/needed.txt`, and loaded with the others from the next start on.
 

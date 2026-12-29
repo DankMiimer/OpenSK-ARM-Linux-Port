@@ -581,6 +581,81 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
     }
     if (n < 2) return 0;
     const u32 pairs = osk_bodies_separate(""", 1),
+        # which way somebody gets off a chair (kes_sides.inc.h), and the writing chair that is left to the right
+        ("/* Clip set + approach side for a marker. side: 0 front, 1 behind, 2 right, 3 left. */\n", '#include "kes_sides.inc.h"\n/* Clip set + approach side for a marker. side: 0 front, 1 behind, 2 right, 3 left. */\n', 1),
+        ("    const u16 e = m->entry;\n", "    const u16 e = kes_side(f, m);\n", 1),
+        ("    G.furn_waits = 0;\n", "    G.furn_waits = 0;\n    s_side.a = a, s_side.col = col;\n", 1),
+        ("FU_JARL, FU_WRITE_CHAIR, FU_HAMMER,", "FU_JARL, FU_WRITE_CHAIR, FU_WRITE_CHAIR_R, FU_HAMMER,", 1),
+        ("    [FU_HAMMER] = {", '    [FU_WRITE_CHAIR_R] = {"chair_rightenter", "idlewritetablechairidle", "chair_rightexit"},\n    [FU_HAMMER] = {', 1),
+        ("{0x00105829u, FU_WRITE_CHAIR},", "{0x00105828u, FU_WRITE_CHAIR}, {0x00105829u, FU_WRITE_CHAIR_R},", 1),
+        ("use <= FU_WRITE_CHAIR); }", "use <= FU_WRITE_CHAIR_R); }", 1),
+        # people walk, unless their package says how fast (PKDT 0x2000: the speed beside it is only then meant; "run" stands there by default)
+        ("    a->speed_class = p ? p->speed : 0;\n", "    a->speed_class = p && p->pkdt_flags & 0x2000u ? p->speed : 0;\n", 1),
+        ("            if (d > 1500.f && want_run < 0.45f && !a->q_dir) want_run = 0.45f;\n", "", 1),
+        # he keeps a seat or his work for a while (kes_sides.inc.h), and the table until he has eaten
+        ("a->furn_timer = 20.f + 40.f * rng_f(&a->rng);", "a->furn_timer = kes_sits_for(a);", 2),
+        ("(a->q_rests == OSK_ACTOR_REST_SLEEP || a->q_rests == OSK_ACTOR_REST_SIT) : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT) return 1;",
+         "a->q_rests : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->proc == OSK_PROC_EAT) return 1;", 1),
+        # he strolls to a spot on the mesh, not up to 128 units beside it: that was in the table, in the shelves or in the wall
+        ("if (len >= 32.f && osk_nav_locate(p, &nz) &&", "if (len >= 32.f && osk_nav_over(p, &nz) &&", 1),
+        ("        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n", "        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n"
+         "        if (a->home_radius < G.cfg.wander_radius) a->home_radius = G.cfg.wander_radius; /* (who has none: not on the spot where the quest had him) */\n", 1),
+        # held up by a table he trembled for three seconds (knee and chest looked at by turns, a step in and pushed out): both, while he touches it
+        ("    for (int i = 0; i < 2; i++) {\n        const f32 h = i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
+         "        const f32 o[3] = {a->pos[0], a->pos[1], a->pos[2] + (k >> 2 & 1u ? 1.75f * knee : knee)};\n",
+         "    const int held = a->wall_t > 0.f;\n"
+         "    for (int i = 0; i < (held ? 6 : 2); i++) {\n        const f32 h = held ? h0 + (i > 3 ? -0.55f : i > 1 ? 0.55f : 0.f) : i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
+         "        const f32 o[3] = {a->pos[0], a->pos[1], a->pos[2] + ((held ? (u32)i & 1u : k >> 2 & 1u) ? 1.75f * knee : knee)};\n", 1),
+        # ... which stops him or turns him aside, but never throws him back (two edges together did, and the next step went forward again)
+        ("            const f32 on = (nx - a->pos[0]) * sx + (ny - a->pos[1]) * cy;\n",
+         "            f32 on = (nx - a->pos[0]) * sx + (ny - a->pos[1]) * cy;\n            if (on < 0.f) nx -= on * sx, ny -= on * cy, on = 0.f;\n", 1),
+        # ... and where he was sent lies in the thing that holds him up: he is there
+        ("                a->wall_ghost = 1.5f;\n",
+         "                const f32 left = hypotf(a->goal[0] - a->pos[0], a->goal[1] - a->pos[1]);\n"
+         "                if (a->mode == MODE_TRAVEL && a->travel == TRAVEL_HOME && a->furn_state == FS_NONE && a->path_i + 1 >= a->path_n && !(a->q_dir && a->q_exact) &&\n"
+         "                    left < 128.f && left < (a->home_radius > 56.f ? a->home_radius : 56.f)) {\n"
+         "                    a->mode = MODE_IDLE, a->travel = TRAVEL_NONE, a->path_n = 0, a->q_tries = 2, a->timer = 2.f;\n"
+         "                    return;\n"
+         "                }\n"
+         "                a->wall_ghost = 1.5f;\n", 1),
+        # a way that ends short of the goal was asked for again and again from its end (Una stood in a doorway all day): no nearer = there
+        ("static int path_next(Actor *a) {\n",
+         "static int path_next(Actor *a) {\n"
+         "    if (a->path_n && a->path_i + 1 >= a->path_n && !(a->mode == MODE_TRAVEL && a->travel == TRAVEL_DOOR) && hypotf(a->goal[0] - a->pos[0], a->goal[1] - a->pos[1]) > 96.f) {\n"
+         "        const int again = hypotf(a->kes_from[0] - a->pos[0], a->kes_from[1] - a->pos[1]) < 24.f;\n"
+         "        a->kes_from[0] = a->pos[0], a->kes_from[1] = a->pos[1];\n"
+         "        if (again) {\n"
+         "            if (a->furn_state == FS_GOTO) furn_cancel(a);\n"
+         "            if (a->mode == MODE_TRAVEL) a->travel = TRAVEL_NONE, a->q_tries = 2;\n"
+         "            a->mode = MODE_IDLE, a->path_n = a->path_i = 0, a->timer = 2.f + 4.f * rng_f(&a->rng);\n"
+         "            return 1;\n"
+         "        }\n"
+         "    }\n", 1),
+        # put down where there is no floor (Farengar, on the mark of his place at table) he stood there and never set off: to where his way begins
+        ("        if (!can_walk) { a->mode = MODE_IDLE; a->timer = 2.f; break; }\n",
+         "        if (!can_walk && travel && col && a->path_n && !a->path_i && a->hover == 0.f && hypotf(a->path[0][0] - a->pos[0], a->path[0][1] - a->pos[1]) < 400.f && fabsf(a->path[0][2] - a->pos[2]) < 200.f) {\n"
+         "            int ok = 0;\n"
+         "            const f32 gz = ground_any(col, a->path[0][0], a->path[0][1], a->path[0][2], &ok);\n"
+         "            memcpy(a->pos, a->path[0], sizeof a->pos);\n"
+         "            if (ok) a->pos[2] = gz;\n"
+         "            break;\n"
+         "        }\n"
+         "        if (!can_walk) { a->mode = MODE_IDLE; a->timer = 2.f; break; }\n", 1),
+        # who patrols walks his round (kes_round.inc.h)
+        ("    f32 q_ease[4], q_ease_t, q_ease_s;", "    f32 kes_to[3], kes_h, kes_stay, kes_been; /* his round: the point he goes to or stands at */\n    f32 kes_ask;\n    u32 kes_at, kes_pack;\n"
+         "    f32 kes_from[2];\n    u8 kes_kind, kes_tries, kes_lost, kes_used, kes_end;\n    f32 q_ease[4], q_ease_t, q_ease_s;", 1),
+        ("static int combat_behave(Actor *a, const OskCollisionWorld *col, f32 dt);\n", "u32 kes_round_next(u32 ref, u32 pack, u32 node, const f32 at[3], f32 o[6], u32 where[2]);\nu32 kes_own_round(u32 ref, u32 npc, f32 hour);\n"
+         "#include \"kes_round.inc.h\"\nstatic int combat_behave(Actor *a, const OskCollisionWorld *col, f32 dt);\n", 1),
+        ("        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", "        if (can_walk && kes_round(a, col, dt, &want_turn)) break;\n        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", 1),
+        # where a quest has somebody he moves about there, not where his day would have had him, nor to bed because it is night
+        ("            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
+         "                u32 mask = furn_kinds_for(a->proc);\n                int need = a->proc != OSK_PROC_SANDBOX && a->proc != OSK_PROC_IDLE_MARKER;\n",
+         "            if (a->q_dir == 1) memcpy(a->home, a->q_goal, sizeof a->home), a->home_radius = a->q_radius < 512.f ? a->q_radius : 512.f;\n"
+         "            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
+         "                const u8 kes_proc = a->q_dir == 1 ? (u8)kes_roams(a->ref_id) : a->proc;\n"
+         "                u32 mask = furn_kinds_for(kes_proc);\n                int need = kes_proc != OSK_PROC_SANDBOX && kes_proc != OSK_PROC_IDLE_MARKER;\n", 1),
+        ("                f32 r = need && G.loc.cell ? 1e5f : a->home_radius + 128.f;\n", "                f32 r = need && G.loc.cell ? 1e5f : a->q_dir == 1 ? a->home_radius : a->home_radius + 128.f;\n", 1),
+        ("static int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", "u32 kes_roams(u32 ref); /* kes_places.inc.h */\nstatic int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", 1),
         (END, '#include "kes_actor.inc.h"\n', 1),
     ],
     # what scripts dress people in, and mannequins (kes_outfit.inc.h)
@@ -627,7 +702,35 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
         ("static int n_trigger_count(OskScriptCall *c, void *u) {\n", "u32 kes_hung(const OskQuestSys *qs, u32 rack); /* kes_rules.inc.h */\nstatic int n_trigger_count(OskScriptCall *c, void *u) {\n", 1),
         ("    u32 t = self_ref(qs, c), n = 0;\n    for (u32 i = 0; i < qs->ntrig_in; i++) n += qs->trig_in[i].trig == t;\n",
          "    u32 t = self_ref(qs, c), n = kes_hung(qs, t);\n    for (u32 i = 0; i < qs->ntrig_in; i++) n += qs->trig_in[i].trig == t;\n", 1),
+        # people walk, unless their package says how fast (as in actor.c)
+        ("p ? p->speed : 0", "kes_pace(p)", 5),
+        ("typedef struct AiProcAux {\n", "static u8 kes_pace(const OskRecPkai *p) { return p && p->pkdt_flags & 0x2000u ? p->speed : 0; }\ntypedef struct AiProcAux {\n    f32 kes_stay, kes_been; /* PATROL: how long he stays at kes_at, and has */\n    u32 kes_at;\n", 1),
+        # a round is walked with its stops (gles/kes_rules_ai.inc.h)
+        ("if (ax) ax->esc_t = 0.f, ax->esc_waits = ax->fol_on = 0; }\n", "if (ax) ax->esc_t = 0.f, ax->esc_waits = ax->fol_on = 0, ax->kes_at = 0, ax->kes_stay = ax->kes_been = 0.f; }\n", 1),
+        ("            u32 next = a->node ? linked_ref(qs, a->node, 0) : 0;\n            const int repeats", "            if (kes_stays(qs, a, dt)) break;\n            u32 next = a->node ? linked_ref(qs, a->node, 0) : 0;\n            const int repeats", 1),
+        ("/* Patrol: (start, radius, \"Repeatable?\", \"Start At Nearest?\", ...) */\n", "static int kes_stays(OskQuestSys *qs, AiActor *a, f32 dt);\nstatic int kes_pose(const OskQuestSys *qs, const AiActor *a, f32 pos[3], f32 rot[3], u64 *clip);\n"
+         "static void kes_stay_dir(const OskQuestSys *qs, const AiActor *a, OskQuestAiDirective *d);\nstatic int kes_roams_himself(AiActor *a, const AiProcAux *ax);\n/* Patrol: (start, radius, \"Repeatable?\", \"Start At Nearest?\", ...) */\n", 1),
+        ("    memcpy(d->goal, a->goal, 12);\n    d->act = a->act;\n", "    kes_stay_dir(qs, a, d);\n    memcpy(d->goal, a->goal, 12);\n    d->act = a->act;\n", 1),
+        ("    if (!a || !a->pkg || !a->target) return 0;\n", "    if (a && a->pkg && kes_pose(qs, a, pos, rot, clip)) return 1;\n    if (!a || !a->pkg || !a->target) return 0;\n", 1),
+        ("        /* Idle pause between sandbox / wander activities */\n        a->moving = 0;\n", "        /* Idle pause between sandbox / wander activities */\n        a->moving = 0;\n        if (kes_roams_himself(a, ax)) break;\n", 1),
         (END, '#include "kes_rules_ai.inc.h"\n', 1),
+    ],
+    "quest/quest_app.c": [ # the closed sides of seats, the stops of patrols (kes_places.inc.h): read with the tables they stand in
+        ("static void *g_small[7]; /*", "void kes_places(const void *fsub, const void *rsub);\nstatic void *g_small[7]; /*", 1),
+        ("            g_small[6] = keyword_table(t);\n", "            g_small[6] = keyword_table(t);\n            kes_places(t, NULL);\n", 1),
+        ("                g_small[5] = small_table(t, NULL, 0, NULL, OSK_FOURCC('X', 'O', 'W', 'N'));\n", "                g_small[5] = small_table(t, NULL, 0, NULL, OSK_FOURCC('X', 'O', 'W', 'N'));\n                kes_places(NULL, t);\n", 1),
+        (END, '#include "kes_places.inc.h"\n', 1),
+    ],
+    "actor/nav.c": [ # the converter takes a seat's sides from its model, where all are open; the game's record closes those at a table
+        ("    s->markers = (const OskNavMarker *)(s->data + h->markers_offset);\n", """    s->markers = (const OskNavMarker *)(s->data + h->markers_offset);
+    for (u32 i = 0; i < h->furn_count; i++)
+        for (u32 m = 0; m < s->furn[i].marker_count && s->furn[i].flags & OSK_FURNF_NIF_MARKERS; m++) {
+            OskNavMarker *k = (OskNavMarker *)(void *)(s->data + h->markers_offset) + s->furn[i].marker_first + m;
+            const u16 open = (u16)(k->entry & ~kes_side_closed(s->furn[i].base, m));
+            if (open & 15u) k->entry = open;
+        }
+""", 1),
+        ("static void slot_bind(Slot *s) {\n", "u32 kes_side_closed(u32 furn, u32 place); /* kes_places.inc.h */\nstatic void slot_bind(Slot *s) {\n", 1),
     ],
     "quest/quest_more.c": [
         ("static int ab_outfit(OskScriptCall *c, void *u) {", "void kes_outfit_set(u32 ref, u32 old, u32 now);\nstatic int ab_outfit(OskScriptCall *c, void *u) {", 1),
