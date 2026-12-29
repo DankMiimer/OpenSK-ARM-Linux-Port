@@ -99,6 +99,55 @@ static int cb_quiet(void);
         # on the alert is weapon in hand (Actor.SetAlert)
         ("        ad.drawn = d[i].drawn && !ad.unarmed;\n", "        ad.drawn = (d[i].drawn || osk_quest_actor_state(qs, d[i].ref) & OSK_QAS_ALERT) && !ad.unarmed;\n", 1),
         ("    f32 near = 150.f + CB.caps[i].radius;\n", "    kes_talk(ref, CB.clock, cb_rand(), cb_rand());\n    f32 near = 150.f + CB.caps[i].radius;\n", 1),
+        # what people say to what goes on, the player's voice, the law among friends, houses that are shut, guards (kes_say.inc.h)
+        ("static void perk_choice_frame(void);\nstatic int unlock(u32 ref, u32 level) {\n", """static void perk_choice_frame(void);
+/* kes_say.inc.h */
+static int kes_lets_be(u32 ref);
+static void kes_struck(f32 damage, int blocked);
+static u32 kes_swing(u32 ref);
+static u32 kes_idle_word(u32 i);
+static void kes_spares(OskCombatant *c);
+static void kes_falls(u32 victim);
+static u32 s_kes_slain; /* whom a crime was done to, when he cannot say so */
+static void kes_crime_words(OskCrimeKind kind, u32 victim);
+static int kes_picked_friend(u32 ref);
+static void kes_at_lock(u32 ref);
+static void kes_shouted(void);
+static int kes_free_here(const OskWorldItemTarget *t);
+static int kes_bed_free(u32 ref);
+static void kes_bumped(u32 i, int small);
+static int kes_busy(u32 ref);
+static int kes_told_to_go(void);
+static void kes_say_frame(f32 dt);
+static int unlock(u32 ref, u32 level) {
+""", 1),
+        ("    else s_lock_ref = ref, s_lock_level = level;\n", "    else s_lock_ref = ref, s_lock_level = level, kes_at_lock(ref);\n", 1),
+        ("continue; /* (not the horse that is stolen) */\n", "continue; /* (not the horse that is stolen) */\n        if (wref != victim_ref && kes_lets_be(wref)) continue;\n", 1),
+        ("    if (s_no_report) return -1;\n    u32 wits[", "    if (s_no_report) return -1;\n    kes_crime_words(kind, primary_ref ? primary_ref : s_kes_slain);\n    s_kes_slain = 0;\n    u32 wits[", 1),
+        ("    const int seen = app_crime_report_witnessed(app_current_hold(), killed ?", "    s_kes_slain = c->ref_id;\n    const int seen = app_crime_report_witnessed(app_current_hold(), killed ?", 1),
+        ("cb_shout(ref, OSK_FOURCC('A', 'T', 'C', 'K'));", "cb_shout(ref, kes_swing(ref));", 1),
+        ("    if (!c || CB.clock < c->shout_at) return;\n", "    if (!c || (CB.clock < c->shout_at && what != OSK_FOURCC('P', 'O', 'A', 'T'))) return;\n", 1),
+        ("        cb_shout(t->ref_id, OSK_FOURCC('H', 'I', 'T', '_'));\n", "        cb_shout(t->ref_id, r.block_hit ? OSK_FOURCC('B', 'L', 'O', 'C') : OSK_FOURCC('H', 'I', 'T', '_'));\n", 1),
+        ("        cb_shout(c->ref_id, OSK_FOURCC('H', 'I', 'T', '_'));\n", "        cb_shout(c->ref_id, r.block_hit ? OSK_FOURCC('B', 'L', 'O', 'C') : OSK_FOURCC('H', 'I', 'T', '_'));\n", 1),
+        ("    if (!r.dodged && h.kind != OSK_HIT_BASH) flash_bleeds(r.damage);\n",
+         "    if (!r.dodged && h.kind != OSK_HIT_BASH) flash_bleeds(r.damage);\n    if (!r.dodged) kes_struck(r.damage, r.block_hit || r.blocked > 0.f);\n", 1),
+        ("flash_blow(from), flash_bleeds(osk_pcombat_take_hit(&CB.pc, &ah, from, &A.player, &CB.gmst).damage);",
+         "flash_blow(from);\n        const OskHitResult kr = osk_pcombat_take_hit(&CB.pc, &ah, from, &A.player, &CB.gmst);\n        flash_bleeds(kr.damage), kes_struck(kr.damage, kr.block_hit);", 2),
+        ("            cb_calm(c->ref_id);\n            if (was) quest_on_combat(c->ref_id, 0);\n            OSK_LOGI(\"combat: %08x lets it go",
+         "            if (was && !CB.pc.weapon_drawn && c->last_hit_t <= 60.f) kes_spares(c);\n            cb_calm(c->ref_id);\n            if (was) quest_on_combat(c->ref_id, 0);\n            OSK_LOGI(\"combat: %08x lets it go", 1),
+        ("    if (!frozen && !free_cam) app_jail_frame(), app_trespass_frame(dt);\n", "    if (!frozen && !free_cam) app_jail_frame(), kes_say_frame(dt);\n", 1),
+        ("    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n",
+         "    if (kes_picked_friend(target_ref)) return;\n    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n", 1),
+        ("        IT.target.owned = (u8)is_owned(IT.target.ref, IT.target.cell);\n", "        IT.target.owned = (u8)(is_owned(IT.target.ref, IT.target.cell) && !kes_free_here(&IT.target));\n", 1),
+        ("} else if (fu.sleep && is_owned(u.ref, DR.interior ? DR.interior_cell : 0)) {", "} else if (fu.sleep && is_owned(u.ref, DR.interior ? DR.interior_cell : 0) && !kes_bed_free(u.ref)) {", 1),
+        ("remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n", "remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n        kes_bumped(i, pv < 250.f);\n", 1),
+        ("    u32 li = level - 1u, n = 0;\n", "    u32 li = level - 1u, n = 0;\n    kes_shouted();\n", 1),
+        ("        osk_dialogue_bark(ref, CB_SAYS('I', 'D', 'L', 'E'), 0);\n", "        osk_dialogue_bark(ref, kes_idle_word(i), 0);\n", 1),
+        ("    if (qs) osk_quest_actor_killed(qs, victim, killer);\n    if (qs) osk_quest_abilities_died", "    if (qs) osk_quest_actor_killed(qs, victim, killer);\n    kes_falls(victim);\n    if (qs) osk_quest_abilities_died", 1),
+        ("            ad.heading = d[i].heading;\n        }\n        osk_actors_set_directive(d[i].ref, &ad);\n",
+         "            ad.heading = d[i].heading;\n        }\n        if (ad.kind != 1 || !kes_busy(d[i].ref)) osk_actors_set_directive(d[i].ref, &ad);\n", 1),
+        ("    if (quiet || CB.pc.dead || (osk_quest_app_sys() && osk_quest_actor_in_scene(", "    if (quiet || CB.pc.dead || kes_told_to_go() || (osk_quest_app_sys() && osk_quest_actor_in_scene(", 1),
+        (END, '#include "kes_say.inc.h"\n', 1),
     ],
     "app/app_visual.inc.h": [ # a crypt full of draugr: eyes, and the rest
         ("u32 ref[64], rfct[64], target[64];\n        f32 left[64], at[3];", "static u32 ref[256], rfct[256], target[256];\n        static f32 left[256];\n        f32 at[3];", 1),
@@ -467,7 +516,41 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
     ],
     "ui/ui_swf_menus.c": [
         ('"[Select] "', 'kes_xbox() ? "[Back] " : "[Select] "', 1),
+        ("(ui_inv_container_owned() || V.pickpocket)", "(kes_inv_steals(s->form) || V.pickpocket)", 1), # (ui/ui_inventory.c)
+        ('        swfm_setb(e, "bestInClass"', '        extern int kes_inv_steals(u32 form);\n        swfm_setb(e, "bestInClass"', 1),
         ("    char fx[400];\n", "    char fx[2000];\n", 1), # what an item does: four effects did not fit, the last figure was missing
+    ],
+    # who finds a body says something about it (kes_say.inc.h)
+    "quest/quest_scene.c": [
+        # A scene whose actor is dead or in a fight is over as soon as it begins; the bards' script then begins
+        # the next song at once, which made fifteen songs begin and end every second beside a dead bard.
+        ("    if (upset == 2) {\n",
+         "    if (upset == 2) {\n        if (r->phase <= 0 && (r->phase_time += dt) < 2.f) return; /* [ASSUMED] two seconds each, not a frame */\n", 1),
+    ],
+    "quest/quest_live.c": [
+        ("static void look_for_bodies(OskQuestSys *qs) {\n", "void (*kes_on_body)(u32 finder, u32 body);\nstatic void look_for_bodies(OskQuestSys *qs) {\n", 1),
+        ("        osk_quest_story_dead_body(qs, finder, body.ref);\n", "        osk_quest_story_dead_body(qs, finder, body.ref);\n        if (kes_on_body) kes_on_body(finder, body.ref);\n", 1),
+    ],
+    # what the player walked into, once it moves (kes_say.inc.h)
+    "app/app_physics.c": [
+        ("                if (touched(k, ch)) body_of(M.near[i], 0);\n", "                if (touched(k, ch)) {\n                    body_of(M.near[i], 0);\n                    if (j == 0) s_kes_walked = M.near[i] + 1u;\n                }\n", 1),
+        ("void app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", "static u32 s_kes_walked;\nvoid app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", 1),
+        (END, """int kes_knocked(void);
+int kes_knocked(void) {
+    const Cand *k = s_kes_walked && s_kes_walked <= M.ncand ? &M.cand[s_kes_walked - 1u] : NULL;
+    if (!k || k->moved < 0 || !M.mv[k->moved].body) return s_kes_walked = 0, 0;
+    if (!osk_phys_awake(M.mv[k->moved].body)) return 0;
+    return s_kes_walked = 0, 1;
+}
+""", 1),
+    ],
+    # a friend's small things are free, whatever they lie in (kes_say.inc.h)
+    "ui/ui_inventory.c": [
+        ("static s32 move_stack(OskInventory *src, u32 idx, OskInventory *dst, int to_player, s32 count) {\n",
+         "int kes_free_in(u32 container, u32 form);\nint kes_inv_steals(u32 form);\nint kes_inv_steals(u32 form) { return I.owned && !kes_free_in(I.ref, form); }\n"
+         "static s32 move_stack(OskInventory *src, u32 idx, OskInventory *dst, int to_player, s32 count) {\n", 1),
+        ("    u16 add = (u16)((to_player && I.owned) ? OSK_INVF_STOLEN : 0);\n", "    const int steals = to_player && kes_inv_steals(s.form);\n    u16 add = (u16)(steals ? OSK_INVF_STOLEN : 0);\n", 1),
+        ("    if (to_player && I.lis.acquired) I.lis.acquired(I.lis.user, s.form, n, I.ref, I.owned);\n", "    if (to_player && I.lis.acquired) I.lis.acquired(I.lis.user, s.form, n, I.ref, steals);\n", 1),
     ],
     "dialogue/dialogue.c": [ # the game sends this event when two of its people meet, never for the player, who became one of them and said "Stupid dog." to Stump
         ("    OskStoryEvent ev = {OSK_FOURCC('A', 'D', 'I', 'A'), PLAYER_REF, actor, osk_quest_player_location(D.qs), 0, 0, 0, 0};\n"
@@ -488,6 +571,37 @@ void osk_dialogue_activated(u32 actor) { D.activated = actor; }
 """, 1),
         ("    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n",
          "    speech_cut(actor);\n    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n", 2),
+        # the reactions the game has lines for (kes_say.inc.h): the engine knew four of them by names that are not in the game
+        ("OSK_FOURCC('R', 'E', 'F', 'U'), OSK_FOURCC('M', 'R', 'E', 'F'), OSK_FOURCC('F', 'E', 'X', 'T')};\n", """OSK_FOURCC('R', 'E', 'F', 'U'), OSK_FOURCC('M', 'R', 'E', 'F'), OSK_FOURCC('F', 'E', 'X', 'T'),
+#define KES4(a) (u32)(a)[0] | (u32)(a)[1] << 8 | (u32)(a)[2] << 16 | (u32)(a)[3] << 24
+                                KES4("ACAC"), KES4("STEA"), KES4("STFN"), KES4("ASNC"), KES4("MUNC"), KES4("PICC"), KES4("PICN"), KES4("PICT"), KES4("TRAN"), KES4("TITG"),
+                                KES4("OBCO"), KES4("PCSH"), KES4("SWMW"), KES4("FIWE"), KES4("PIRN"), KES4("ZKEY"), KES4("KNOO"), KES4("STOF"), KES4("LOOB"), KES4("PURS"),
+                                KES4("WTCR"), KES4("NOTI"), KES4("DFDA"), KES4("BREA"), KES4("OUTB"), KES4("ENBZ"), KES4("EXBZ"), KES4("LWBS")};
+""", 1),
+        ("    struct { u32 speaker, sub; u8 now; } ask[8];\n", "    struct { u32 speaker, sub; u8 now; u32 on; } ask[8]; /* on: whom it is about, 0 the player */\n", 1),
+        ("static int said_lately(u32 info, f32 within);\nstatic f32 game_hour(void);\n", """static int kes_info_ok(u32 info_form, const OskRecInfo *in, u32 quest, u32 speaker, u32 on) {
+    if (!on) return info_ok(info_form, in, quest, speaker);
+    if ((in->flags & OSK_INFO_F_SAY_ONCE) && osk_quest_info_said(D.qs, info_form)) return 0;
+    OskCondCtx ctx = {quest, speaker, on, NULL, speaker, 1, 0, NULL};
+    return osk_quest_cond_eval(D.qs, in->cond, &ctx);
+}
+static int said_lately(u32 info, f32 within);
+static f32 game_hour(void);
+""", 1),
+        ("(f32)in->reset_hours)) && info_ok(f, in, d->quest, speaker)) {\n                D.look.cand", "(f32)in->reset_hours)) && kes_info_ok(f, in, d->quest, speaker, D.ask[0].on)) {\n                D.look.cand", 1),
+        ("            if (!now || i == 0) return 0;\n            D.ask[i].sub = subtype, D.ask[i].now = 1;\n",
+         "            if (!now) return 0;\n            if (i == 0 && D.look.on) continue; /* (a line is being looked for already: this one after it) */\n            D.ask[i].sub = subtype, D.ask[i].now = 1, D.ask[i].on = s_kes_on;\n", 1),
+        ("D.ask[D.nask].now = (u8)now;\n", "D.ask[D.nask].now = (u8)now, D.ask[D.nask].on = s_kes_on;\n", 1),
+        ("int osk_dialogue_bark(u32 speaker, u32 subtype, int now) {\n", "static u32 s_kes_on;\nint osk_dialogue_bark(u32 speaker, u32 subtype, int now) {\n", 1),
+        ("static void bark_done(void) {\n", """int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on);
+int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on) { /* what it says is about somebody else than the player */
+    s_kes_on = on;
+    const int asked = osk_dialogue_bark(speaker, subtype, now);
+    return s_kes_on = 0, asked;
+}
+static void bark_done(void) {
+""", 1),
+        ("    OSK_LOGI(\"dialogue: %s says \\\"%s\\\" (%08x, sound", "#ifndef OSK_HOST\n    if (speaker != PLAYER_REF) /* (every breath he takes) */\n#endif\n    OSK_LOGI(\"dialogue: %s says \\\"%s\\\" (%08x, sound", 1),
     ],
     "ui/ui_swf_magic.c": [("    char fx[700];\n", "    char fx[2000];\n", 1)],
     "ui/ui_craft_magic.c": [("    char fx[400] = \"\", name", "    char fx[2000] = \"\", name", 1), ("    char found[900], fx", "    char found[2000], fx", 1)],
