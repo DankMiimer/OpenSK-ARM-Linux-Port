@@ -137,8 +137,15 @@ The buttons are those of Skyrim on an Xbox, by the printed letters:
 | L3, R3 | sneak, first or third person |
 | D-pad | up and down the favorites, left and right the quick keys |
 | Select, Start | wait, journal; L2 + Start saves, R2 + Start loads |
-| Menu, or Select + Start, held 1.5 s | quit |
-| Select + Start, pressed briefly | the engine's numbers on the screen, on and off |
+| Select + Start | the engine's numbers on the screen, on and off (with PortMaster: quit) |
+
+To quit: Journal, System, Quit, or the system's own shortcut, as with any other game. The port has none of its own, so Menu with the volume buttons stays free for the brightness.
+
+| System | |
+|---|---|
+| KNULLI | Menu + Start, twice within half a second |
+| BananaOS | Back (beside F), twice within half a second |
+| the others, with PortMaster | Select + Start |
 
 Without L3 and R3, D-pad down sneaks and left changes the view. With one stick, L1 and the four letters look around; without any, the D-pad walks as well. There is no sprint then.
 

@@ -1,5 +1,5 @@
-/* Buttons and sticks from SDL (engine/platform/input.h). Holding the menu button, or Select and Start, for a second and a half
- * ends the game. */
+/* Buttons and sticks from SDL (engine/platform/input.h). Ending the game with buttons is the system's business, and what is pressed
+ * together with the menu button (brightness, the way out) as well: the system sends SIGTERM. */
 #include "platform/input.h"
 
 #include <SDL2/SDL.h>
@@ -110,7 +110,7 @@ void osk_input_poll(OskInput *out) {
     static int by_place = -1;
     if (by_place < 0) by_place = kes_env("KES_SWAP", 0) != 0;
     const int swap = by_place != kes_swapped();
-    static u64 held;
+    static u32 theirs;
     int guide = 0;
     memset(out, 0, sizeof *out);
     s_frame++;
@@ -127,10 +127,8 @@ void osk_input_poll(OskInput *out) {
         out->lx = axis(SDL_CONTROLLER_AXIS_LEFTX), out->ly = -axis(SDL_CONTROLLER_AXIS_LEFTY);
         out->rx = axis(SDL_CONTROLLER_AXIS_RIGHTX), out->ry = -axis(SDL_CONTROLLER_AXIS_RIGHTY);
         guide = SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_GUIDE);
-        if (!guide && (out->buttons & (OSK_BTN_SELECT | OSK_BTN_START)) != (OSK_BTN_SELECT | OSK_BTN_START)) held = 0;
-        else if (!held) held = kes_time_us();
-        else if (guide && (out->buttons & (OSK_BTN_UP | OSK_BTN_DOWN | OSK_BTN_LEFT | OSK_BTN_RIGHT))) held = kes_time_us(); /* see below */
-        else if (kes_time_us() - held > 1500000u) sceKernelExitProcess(0);
+        theirs = (guide ? ~0u : theirs) & out->buttons & (OSK_BTN_SELECT | OSK_BTN_START); /* until let go: no journal on the way out */
+        out->buttons &= ~theirs;
     }
     const int keys = keys_file(out);
     static u32 before;
@@ -147,14 +145,5 @@ void osk_input_poll(OskInput *out) {
     osk_input_apply_deadzone(&out->lx, &out->ly, s_deadzone);
     osk_input_apply_deadzone(&out->rx, &out->ry, s_deadzone);
     out->pressed = out->buttons & ~s_prev;
-    /* Start while Select is held shows the engine's numbers. Here that waits until Start is let go, soon: held, the two end the
-     * game. */
-    static u64 both;
-    const int select = !!(out->buttons & OSK_BTN_SELECT), start = !!(out->buttons & OSK_BTN_START);
-    if (select && (out->pressed & OSK_BTN_START)) both = kes_time_us(), out->pressed &= ~OSK_BTN_START;
     s_prev = out->buttons;
-    if (both && !start) {
-        if (select && kes_time_us() - both < 700000u) out->buttons |= OSK_BTN_START, out->pressed |= OSK_BTN_START;
-        both = 0;
-    }
 }

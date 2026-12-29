@@ -42,7 +42,7 @@ say() { # to the player, where the system can
   if type pm_show_error >/dev/null 2>&1; then pm_show_error "$1"; fi
 }
 finish() {
-  if type pm_finish >/dev/null 2>&1; then pm_finish; fi
+  if type pm_finish >/dev/null 2>&1; then pm_finish; elif [ -n "$GPTOKEYB" ]; then ${ESUDO} kill -9 $(pidof gptokeyb) 2>/dev/null; fi
   exit "$1"
 }
 
@@ -98,6 +98,8 @@ export KES_SCREEN=1 KES_DATA="$data" KES_CACHE="$GAMEDIR/cache" OSK_DATA="ux0:da
 
 [ -x opensk ] || ${ESUDO} chmod +x opensk
 if type pm_platform_helper >/dev/null 2>&1; then pm_platform_helper "$GAMEDIR/opensk"; fi
+# The way out is the system's: PortMaster's Select + Start here. KNULLI (Menu + Start twice) and BananaOS (Back twice) listen by themselves.
+[ -n "$GPTOKEYB" ] && $GPTOKEYB "opensk" &
 ./opensk
 code=$?
 echo "opensk ended with $code"
