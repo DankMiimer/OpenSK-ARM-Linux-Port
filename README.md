@@ -2,11 +2,11 @@
 
 Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0). One download works across KNULLI, BananaOS, ArkOS, muOS, ROCKNIX, AmberELEC, and spruceOS — with or without PortMaster.
 
-> **Early / playable.** No game files are included. You need your own PC copy of **Skyrim (2011)** from Steam — **Special Edition does not work**.
+> **Early / playable.** No game files are included. You need your own PC copy of **[Skyrim (2011)](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)** from Steam (delisted from Steam search, still accessible via direct link — **Special Edition / Anniversary Edition does not work**).
 
 ## Quick Install
 
-1. **Download [`opensk.zip`](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest)** from Releases (you do **not** need the `ffmpeg` file — that's just license source code). Unpack it into your handheld's ports folder, or drop it into PortMaster's `autoinstall/` folder.
+1. **Download [`opensk.zip`](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest/download/opensk.zip)** from [Releases](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest) (you do **not** need the `ffmpeg` file — that's just license source code). Unpack it (`Skyrim.sh` + `opensk/`) into your handheld's ports folder, or drop `opensk.zip` directly into PortMaster's `autoinstall/` folder.
 2. **Copy your Skyrim files** from your PC into the `opensk/` folder:
    - In Steam: right-click **Skyrim** → **Manage** → **Browse local files** → copy the **`Data`** folder into `opensk/`.
    - `Strings` and `Interface` are required; `Video` can be skipped. Add-ons and mods are ignored.
@@ -54,6 +54,10 @@ Requires 64-bit ARM Linux, OpenGL ES 3.1, glibc 2.17+, SDL2, 1 GB+ RAM, and Pyth
 | **Allwinner A133P** | TrimUI Smart Pro, Brick | PowerVR GPU — untested |
 | **Mali-400 / Mali-450 / 32-bit** | Miyoo Mini, RG35XX (2023), NextOS | Not supported |
 
+## Testing & Bug Reports
+
+Trying it on another handheld or firmware? Reports are hugely helpful — open a **[Device Compatibility Report or Bug Report](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/issues/new/choose)** and attach **`opensk/log.txt`** (it automatically logs your device, OS, resolution, and free RAM).
+
 ---
 
 ## More Information
@@ -79,7 +83,7 @@ The first start after installation pre-compiles the most common shaders behind a
 
 ### What was tested
 - **RG34XX SP (KNULLI, 720 × 480):** new game through Helgen roll call, character creation, combat, riding, all core menus, saving/loading, music/voices/SFX, buying, stealing, crafting stations (forge, grindstone, workbench, tanning rack, smelter), and a 48-save soak walk (17 minutes, zero crashes, ≥ 875 MB free RAM).
-- **RG DS (BananaOS, 640 × 480 upper screen):** 8-save scripted walk, menus, sound (earlier build; v1.3.0 binary verified on title screen).
+- **RG DS (BananaOS, 640 × 480 upper screen):** 8-save scripted walk, menus, sound (earlier build; v1.3.0 verified in live Riverwood gameplay).
 - **R36S (ArkOS4Clone, 640 × 480, 1 GB RAM):** 8-save scripted walk + live controls without voices/music due to card space (780 MB free before start, 340 MB free in-game).
 - **Other firmwares (muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix):** launcher and PortMaster packaging tested in simulated environments on PC; not yet run on physical hardware. Reports with `opensk/log.txt` are welcome.
 
