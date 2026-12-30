@@ -89,6 +89,10 @@ fi
 
 export KES_SCREEN=1 KES_DATA="$data" KES_CACHE="$GAMEDIR/cache" OSK_DATA="ux0:data/opensk/"
 [ -d /userdata/system ] && export KES_SWAP=1 # KNULLI names the buttons by their place, the others by their letters
+# KNULLI binds a virtual stick on stickless handhelds (RG35XX SP/Plus, RG28XX, RG34XX), so detect 0 sticks from board capability
+if [ -z "$KES_STICKS" ] && [ -f /boot/boot/knulli.board.capability ] && ! grep -qw analogstick /boot/boot/knulli.board.capability; then
+  export KES_STICKS=0
+fi
 [ -f settings.sh ] || cp settings.default settings.sh 2>/dev/null
 [ -f settings.sh ] && . ./settings.sh
 

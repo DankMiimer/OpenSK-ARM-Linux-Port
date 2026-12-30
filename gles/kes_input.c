@@ -67,20 +67,30 @@ static f32 axis(SDL_GameControllerAxis a) {
  * slowly at first; without any the D-pad walks, and is itself while the menu button is held. */
 static void sticks_missing(OskInput *in, int guide) {
     static u64 since;
-    if (s_sticks < 1 && !guide) {
+    static u32 drain;
+    const u32 dpad = OSK_BTN_UP | OSK_BTN_DOWN | OSK_BTN_LEFT | OSK_BTN_RIGHT;
+    const u32 face = OSK_BTN_CROSS | OSK_BTN_CIRCLE | OSK_BTN_SQUARE | OSK_BTN_TRIANGLE;
+    drain &= in->buttons;
+    if (s_sticks < 1 && !guide && (in->buttons & dpad)) {
         in->lx = (f32)!!(in->buttons & OSK_BTN_RIGHT) - (f32)!!(in->buttons & OSK_BTN_LEFT);
         in->ly = (f32)!!(in->buttons & OSK_BTN_UP) - (f32)!!(in->buttons & OSK_BTN_DOWN);
-        in->buttons &= ~(OSK_BTN_UP | OSK_BTN_DOWN | OSK_BTN_LEFT | OSK_BTN_RIGHT);
+        in->buttons &= ~dpad;
     }
-    const u32 look = in->buttons & (OSK_BTN_CROSS | OSK_BTN_CIRCLE | OSK_BTN_SQUARE | OSK_BTN_TRIANGLE); /* A right, B below, X above, Y left */
-    if (s_sticks > 1 || !(in->buttons & EXT_L2)) { since = 0; return; }
+    const u32 look = in->buttons & face;
+    if (s_sticks > 1 || !(in->buttons & EXT_L2)) { in->buttons &= ~drain; since = 0; return; }
+    drain |= look;
     in->buttons &= ~(EXT_L2 | look);
     if (!look) { since = 0; return; }
     if (!since) since = kes_time_us();
     f32 v = 0.4f + (f32)(kes_time_us() - since) * 1.2e-6f;
     if (v > 0.9f) v = 0.9f;
-    in->rx = v * ((f32)!!(look & OSK_BTN_CROSS) - (f32)!!(look & OSK_BTN_TRIANGLE));
-    in->ry = v * ((f32)!!(look & OSK_BTN_SQUARE) - (f32)!!(look & OSK_BTN_CIRCLE));
+    const int swapped = kes_swapped(); /* physical right/below/above/left regardless of A/B & X/Y swap */
+    const u32 right = swapped ? OSK_BTN_CIRCLE : OSK_BTN_CROSS;
+    const u32 left  = swapped ? OSK_BTN_SQUARE : OSK_BTN_TRIANGLE;
+    const u32 up    = swapped ? OSK_BTN_TRIANGLE : OSK_BTN_SQUARE;
+    const u32 down  = swapped ? OSK_BTN_CROSS : OSK_BTN_CIRCLE;
+    in->rx = v * ((f32)!!(look & right) - (f32)!!(look & left));
+    in->ry = v * ((f32)!!(look & up) - (f32)!!(look & down));
 }
 
 /* KES_KEYS names a file with "buttons lx ly rx ry" (buttons as a hexadecimal number): test runs without hands. */
