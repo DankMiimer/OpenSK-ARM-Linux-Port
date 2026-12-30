@@ -1,6 +1,9 @@
 # Explicitly allow only the original project source and notes.
 *
 !.gitignore
+!.github/
+!.github/ISSUE_TEMPLATE/
+!.github/ISSUE_TEMPLATE/*.yml
 !README.md
 !LICENSE
 !bridge.cmake

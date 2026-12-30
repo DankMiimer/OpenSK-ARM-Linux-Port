@@ -1,0 +1,75 @@
+name: Bug Report
+description: Report a crash, install error, visual glitch, or control issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **OpenSK-ARM-Linux-Port**!
+        > **Reminder:** Only the original **Skyrim (2011) / Legendary Edition** PC files are supported. Special Edition and Anniversary Edition will not work.
+
+  - type: input
+    id: device
+    attributes:
+      label: Handheld model
+      placeholder: e.g. RG34XX SP, RG35XX H, RG DS, R36S, TrimUI Smart Pro
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS / Firmware & version
+      placeholder: e.g. KNULLI Gladiator, muOS Banana, ROCKNIX, ArkOS, BananaOS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: portmaster
+    attributes:
+      label: How did you install it?
+      options:
+        - PortMaster (autoinstall/)
+        - Manual unpack (with PortMaster installed)
+        - Manual unpack (without PortMaster — e.g. KNULLI / BananaOS)
+        - Built from source
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did the issue happen?
+      options:
+        - First-launch installer / converting Skyrim files
+        - First-start shader cache
+        - Launching / black screen / crash on startup
+        - In-game crash or freeze
+        - Controls / button mapping
+        - Visual / audio / performance issue
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: edition
+    attributes:
+      label: Skyrim version check
+      options:
+        - label: I am using files from **Skyrim (2011)** (not Special Edition / Anniversary Edition)
+          required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and how to reproduce it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: opensk/log.txt
+      description: Paste the contents of `opensk/log.txt` (or drag and drop the file here). It automatically records your device, OS, screen resolution, and free RAM.
+      render: text

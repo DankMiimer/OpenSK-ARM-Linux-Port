@@ -1,0 +1,56 @@
+name: Device / Firmware Compatibility Report
+description: Share how Skyrim runs on your handheld and OS to help expand the compatibility list
+title: "[Device Report]: "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing on your handheld! Your report helps update the tested devices & firmware list in the README.
+
+  - type: input
+    id: device
+    attributes:
+      label: Handheld model & chip (if known)
+      placeholder: e.g. RG40XX H (H700), RGB30 (RK3566), TrimUI Smart Pro (A133P)
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS / Firmware & version
+      placeholder: e.g. muOS, ROCKNIX, ArkOS, AmberELEC, KNULLI, spruceOS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: status
+    attributes:
+      label: Result
+      options:
+        - Runs great (~35–40+ fps)
+        - Playable with minor issues / lower fps
+        - Installs, but crashes or unplayable in-game
+        - Fails to launch or install
+    validations:
+      required: true
+
+  - type: input
+    id: metrics
+    attributes:
+      label: Install time & approximate FPS (optional)
+      placeholder: e.g. ~20 min install, 38–40 fps in Riverwood
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (controls, screen scaling, audio, PortMaster)
+      description: Did buttons, resolution, quit shortcut, and audio work out of the box?
+
+  - type: textarea
+    id: log
+    attributes:
+      label: opensk/log.txt (optional but very helpful)
+      description: Paste or drag-and-drop `opensk/log.txt` here.
+      render: text
