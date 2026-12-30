@@ -2,11 +2,42 @@
 
 Runs [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0), an open source engine for Skyrim (2011) on the PS Vita, on ARM64 Linux handhelds. One program and one launcher for all of them, with PortMaster or without it. Developed on an Anbernic RG34XX SP with KNULLI, also tested on an Anbernic RG DS with BananaOS and an R36S with ArkOS.
 
-**Playable, early.** There is no download: you build it, and you convert the data from your own copy of the game. This repository holds no game files, no upstream source and no binaries.
+**Playable, early.** You need your own copy of Skyrim from 2011, on a PC. There are no game files here, neither in the repository nor in the download: the first start makes the game's data from yours, on the handheld itself.
+
+## Install
+
+1. Unpack the zip from the [releases](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases) into the ports folder of the handheld. It holds `Skyrim.sh` and the folder `opensk`.
+2. On the PC, in Steam: right-click Skyrim, Manage, Browse local files. Copy the folder `Data` from there into the folder `opensk`. (The whole folder `Skyrim`, or only the files, are fine too. `Video` is not needed; `Strings` and `Interface` are.)
+3. Put the handheld on its charger and start Skyrim from its list of ports.
+
+| System | Ports folder |
+|---|---|
+| KNULLI | `/userdata/roms/ports` |
+| ROCKNIX, AmberELEC | `/storage/roms/ports` |
+| ArkOS and its relatives | `/roms/ports`, or `/roms2/ports` on a second card |
+| BananaOS | `roms/ports` on the card |
+| muOS | `ROMS/Ports` for `Skyrim.sh`, `ports/opensk` for the folder |
+| spruceOS | `Roms/PORTS` for `Skyrim.sh`, `Roms/ports/opensk` for the folder |
+
+[PortMaster](https://portmaster.games) should be installed, except on KNULLI and BananaOS: the launcher asks it about the buttons, the sticks and the screen, and it brings Python 3, which the installation needs. PortMaster can unpack the zip as well: put it into its folder `autoinstall` and open PortMaster.
+
+The first start looks at your files, says what is missing or damaged, and then works for a while, behind a bar. You can stop it at any time, or run out of battery: the next start goes on from there.
+
+| On an RG34XX SP | |
+|---|---|
+| Time | about 17 minutes |
+| Free space at the start, with your files on the card | 4.5 GB (5.5 GB on handhelds with 1 GB of memory) |
+| The game afterwards (with all voices and music) | 5.2 GB (3.8 GB data + 1.4 GB `Skyrim - Voices.bsa`) |
+
+Your copied files (5.5 GB) are only needed for the installation, which can delete them when it is done — all but `Skyrim - Voices.bsa`, which the game plays voices from directly. Handhelds with 1 GB of memory get a swap file on the card while it runs. Only the game's own files are used; add-ons and mods are left alone.
+
+A newer version is unpacked over the old one: settings, saves and data stay. If it wants other data, it says so; that needs your Skyrim files again.
+
+The launcher may have any name. [fnv-handheld](https://github.com/Darrel-954/fnv-handheld) has a `Skyrim.sh` as well: with both, give one another name.
 
 ## Where it runs
 
-It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, about 7 GB on the card and 520 MB of free memory. That is a handheld with 1 GB: an R36S had 780 MB free before the start and 340 MB while playing.
+It needs a 64-bit system, OpenGL ES 3.1, glibc 2.17 or newer, SDL2, and 520 MB of free memory; for the installation also Python 3.6 or newer. That is a handheld with 1 GB: an R36S had 780 MB free before the start and 340 MB while playing.
 
 | System | |
 |---|---|
@@ -49,8 +80,10 @@ The engine, its Vita renderer and its Vita program are compiled as they are, but
 - `gles/kes_say.inc.h`: what people say and do about the player, as in the original. Who is struck or robbed cries out, and so do those who see it; guards who spot a wanted player call out and come running; onlookers cheer at a fight, or run; a shop that closes sends its last customer away, and calls the guards if that does not help; friends report nothing, and share their small things and their beds; who is walked into steps aside; and the player's own voice is heard in a fight and after a long run. The lines are the game's own, chosen by its own conditions.
 - `gles/kes_phys.inc.h`: a bucket, a basket or a kettle put over a person's head stays there and blocks what they see, as in the original, and falls off once they walk away.
 - `gles/kes_hang.inc.h`: the signs of shops and inns are solid and swing, as in the original, when somebody jumps into them, or when a blow, an arrow, a spell or a shout strikes them. Weights, hinges and shapes are the game's own.
-- `tools/extras.sh`: what this port wants besides upstream's data: pictures of the Xbox buttons, menus and letters in finer pixels (they are drawn twice as large as on a Vita), loose things that do not sink into tables, faces whose eyes can shut, rock traps that come down, signs that swing, and what can be seen from where in the walled cities.
-- `tools/osk_etc2.cpp`: rewrites the converted DXT textures as ETC2, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four. The maps that say which way each point of a face looks are smoothed and stay unpacked: in blocks of four by four they put a line down the middle of some faces.
+- `gles/kes_wma.c`, `kes_voices.inc.h`: decodes Skyrim's WMA music and voices on the fly (FFmpeg's `wmav2` decoder alone), reading voices straight from `Skyrim - Voices.bsa` so neither voices nor music need to be re-encoded during installation.
+- `gles/kes_install.c`, `tools/install.py`: the installation: a screen, and what does the work behind it, with upstream's converters running in parallel. It finds the game's files, checks them, goes on where it was stopped and says how long it still takes.
+- `tools/patch_oskc.py`, `osk_hangs.cpp`, `osk_atsolid.cpp`, `osk_inflate.h`: what this port wants besides upstream's data, as changes to its converters: pictures of the Xbox buttons, menus and letters in finer pixels (they are drawn twice as large as on a Vita), loose things that do not sink into tables, faces whose eyes can shut, rock traps that come down, signs that swing, and faster on-device conversion (direct walk-order writing, fast inflate, ETC2 alpha-test scanning, sequential pak I/O, and NEON mesh simplification).
+- `tools/osk_etc2.cpp`: encodes textures directly to ETC2/EAC inside the converters, which Mali GPUs can sample. A second encoder takes over where etcpak's block is not the closest: a grey that is a little too green makes green faces, because the game multiplies it by four. The maps that say which way each point of a face looks are smoothed and stay unpacked: in blocks of four by four they put a line down the middle of some faces.
 
 ## Speed
 
@@ -84,48 +117,28 @@ On Linux or WSL with Bash, CMake 3.20+, Ninja, Python 3 and the GNU AArch64 cros
 
 ```bash
 git clone --depth 1 --branch v1.3.0 https://github.com/j-w-i/OpenSK-Vita.git engine
-bash build_gles.sh engine SYSROOT build            # -> build/opensk
+bash build_gles.sh engine SYSROOT FFMPEG build     # -> build/opensk
 ```
 
-Convert the data with upstream's converter ([its instructions](https://github.com/j-w-i/OpenSK-Vita/blob/v1.3.0/docs/INSTALL.md)), then what this port wants besides (`HOST` is the folder where upstream's tools were built, `SKYRIM` the game's `Data`), then the textures. This changes the files in place, so keep a copy or be ready to convert again; the folder is then for this port only.
+The zip, with the converters as programs for the handheld. `ETCPAK` is a checkout of [etcpak](https://github.com/wolfpld/etcpak), `ZLIB` and `FFMPEG` are the unpacked sources of [zlib](https://zlib.net) 1.3.1 and [FFmpeg](https://ffmpeg.org) 7.1.1:
 
 ```bash
-bash tools/build_etc2.sh engine ETCPAK etc2        # ETCPAK: a checkout of github.com/wolfpld/etcpak
-bash tools/extras.sh engine HOST SKYRIM DATA
-etc2/osk-etc2 DATA                                 # three minutes on a PC with 16 threads
+bash tools/build_converters.sh engine ETCPAK converters ZLIB
+bash tools/package.sh engine build/opensk converters skyrim.zip
 ```
 
-## Install
-
-With PortMaster, as a package. The first line makes it, without game data; put it into the folder `autoinstall` of PortMaster and open PortMaster. Then copy the converted data to `opensk/data`. A newer package leaves settings, saves and data as they are.
+A PC makes the data in a few minutes and only reads the game's folder. The outcome goes to `opensk/data` on the handheld (alongside `Skyrim - Voices.bsa` in `opensk/game` or `opensk/data`), which then installs nothing:
 
 ```bash
-bash tools/package.sh engine build/opensk opensk.zip
+bash tools/build_converters.sh engine ETCPAK pc
+python3 pc/install/install.py convert SKYRIM/Data DATA
 ```
 
-Or by hand, in the ports folder of the device:
+With `--pvs` it also makes the list of what can be seen from where in the walled cities, which takes another 40 to 90 minutes and brings 0.3 fps on average, up to 3 in some streets. The handheld leaves that out.
 
-```
-Skyrim.sh               from port/
-opensk/opensk           the program
-opensk/settings.sh      from port/
-opensk/data/            the converted data: *.osk, *.oswz, *.oswf, opensk_manifest.txt, etc2.txt
-```
+## Settings
 
-| System | Ports folder |
-|---|---|
-| KNULLI | `/userdata/roms/ports` |
-| ROCKNIX, AmberELEC | `/storage/roms/ports` |
-| ArkOS and its relatives | `/roms/ports`, or `/roms2/ports` on a second card |
-| BananaOS | `roms/ports` on the card |
-| muOS | `ROMS/Ports` for `Skyrim.sh`, `ports/opensk` for the folder |
-| spruceOS | `Roms/PORTS` for `Skyrim.sh`, `Roms/ports/opensk` for the folder |
-
-The launcher may have any name. [fnv-handheld](https://github.com/Darrel-954/fnv-handheld) has a `Skyrim.sh` as well: with both, give one another name.
-
-[PortMaster](https://portmaster.games) should be installed, except on KNULLI and BananaOS: the launcher asks it about the buttons, the sticks and the screen.
-
-The first start writes `opensk/data/quality.txt`, the engine's settings, with the size of the picture: that of the screen, or a smaller one of the same shape on large screens: about as many pixels as 720 × 480 has on small chips, up to 960 × 544 on larger ones. Fewer pixels are faster: try `m3 res=480x320` on a 3 : 2 screen, `m3 res=480x360` on a 4 : 3 one. Menus, compass and subtitles are drawn as large as the screen has room for, up to twice as large as on a Vita; `KES_UI` in `opensk/settings.sh` sets another size. The same file has the switches for the pace, smooth edges, the world's size, the buttons, a second or upright screen, and drivers that make trouble. `opensk/log.txt` tells what happened.
+The first start of the game writes `opensk/data/quality.txt`, the engine's settings, with the size of the picture: that of the screen, or a smaller one of the same shape on large screens: about as many pixels as 720 × 480 has on small chips, up to 960 × 544 on larger ones. Fewer pixels are faster: try `m3 res=480x320` on a 3 : 2 screen, `m3 res=480x360` on a 4 : 3 one. Menus, compass and subtitles are drawn as large as the screen has room for, up to twice as large as on a Vita; `KES_UI` in `opensk/settings.sh` sets another size. The same file has the switches for the pace, smooth edges, the world's size, the buttons, a second or upright screen, and drivers that make trouble. `opensk/log.txt` tells what happened.
 
 The buttons are those of Skyrim on an Xbox, by the printed letters:
 

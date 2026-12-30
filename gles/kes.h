@@ -34,6 +34,15 @@ void kes_note_alloc(void *p, u32 size);
 void kes_note_free(void *p, u32 size);
 int kes_screenshot(const char *path);    /* the picture shown last, as PPM */
 u64 kes_time_us(void);
+void kes_show(const u8 *px, int w, int h);
+
+/* kes_install.c: pictures drawn by the processor, RGBA, and the installation's screen */
+int kes_picture_width(void);
+int kes_text(u8 *px, int w, int h, int x, int y, int size, int bright, const char *s, int n);
+int kes_words(u8 *px, int w, int h, int y, int size, int bright, int wide, const char *s);
+void kes_bar(u8 *px, int w, int y, float percent);
+int kes_install(void);
+
 int kes_env(const char *name, int def);
 
 typedef struct KesStats {

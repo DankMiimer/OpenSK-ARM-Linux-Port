@@ -2126,7 +2126,6 @@ static void to_screen(GLuint seen, u32 w, u32 h, u32 tw, u32 th, u32 lw, u32 lh)
 /* The first start of a new installation, or with another driver: the programs nearly all places need are built before anything else,
  * by as many threads as there are cores, behind a picture that says so. Without it the first minutes of the game stood still for up
  * to four seconds at a time. */
-#include "kes_first.h"
 #define FIRST_FEW 60 /* fewer: early_work does it alone */
 static atomic_uint s_first_at, s_first_done, s_first_busy;
 static atomic_int s_first_go;
@@ -2140,33 +2139,31 @@ static void *first_main(void *arg) {
     atomic_fetch_sub(&s_first_busy, 1);
     return NULL;
 }
-static void word_put(u8 *px, int w, int h, int x, int y, int word, int bright) {
-    const char *s = k_words[word].px;
-    for (int at = 0, all = k_words[word].w * k_words[word].h; at < all && *s; s++) {
-        int n = 0;
-        while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0';
-        for (n = n ? n : 1; n-- && at < all; at++) {
-            const int i = x + at % k_words[word].w, j = y + at / k_words[word].w;
-            if (i >= 0 && j >= 0 && i < w && j < h) px[(j * w + i) * 4] = px[(j * w + i) * 4 + 1] = px[(j * w + i) * 4 + 2] = (u8)((*s - 'a') * bright / 15);
-        }
+/* a picture drawn by the processor; NULL: that was the last */
+void kes_show(const u8 *px, int w, int h) {
+    static GLuint tex;
+    glActiveTexture(GL_TEXTURE0), G.active = 0;
+    if (!tex) {
+        glGenTextures(1, &tex), glBindTexture(GL_TEXTURE_2D, tex);
+        if (px) glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
     }
+    if (px) {
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        to_screen(tex, (u32)w, (u32)h, (u32)w, (u32)h, 0, 0);
+        kes_gl_swap();
+    } else glDeleteTextures(1, &tex), tex = 0;
+    glBindTexture(GL_TEXTURE_2D, 0), G.tex[0] = 0;
 }
 static void first_picture(u8 *px, int w, int h, int percent) {
     for (int i = 0; i < w * h * 4; i++) px[i] = (i & 3) == 3 ? 255 : 0;
-    const int y = h * 2 / 5, x0 = w / 6, x1 = w - x0;
-    word_put(px, w, h, (w - k_words[0].w) / 2, y - 50, 0, 225);
-    word_put(px, w, h, (w - k_words[1].w) / 2, y + 70, 1, 140);
-    for (int j = 0; j < 14; j++)
-        for (int i = x0; i < x1; i++) {
-            const int edge = !j || j == 13 || i == x0 || i == x1 - 1, in = j > 2 && j < 11 && i > x0 + 2 && i < x0 + 3 + (x1 - x0 - 6) * percent / 100;
-            if (edge || in) memset(px + ((y + j) * w + i) * 4, edge ? 110 : 200, 3);
-        }
+    const int y = h * 2 / 5;
     char text[16];
     snprintf(text, sizeof text, "%d%%", percent);
-    int wide = 0;
-#define WORD_OF(c) ((c) == '%' ? 12 : 2 + (c) - '0')
-    for (const char *c = text; *c; c++) wide += k_words[WORD_OF(*c)].w;
-    for (int x = (w - wide) / 2, i = 0; text[i]; x += k_words[WORD_OF(text[i])].w, i++) word_put(px, w, h, x, y + 26, WORD_OF(text[i]), 200);
+    kes_words(px, w, h, y - 54, 0, 225, w - 24, "Getting the graphics ready for this handheld");
+    kes_bar(px, w, y, (float)percent);
+    kes_words(px, w, h, y + 26, 1, 200, w, text);
+    kes_words(px, w, h, y + 70, 1, 140, w - 24, "Only the first time: it takes one to four minutes");
 }
 static void first_start(void) {
     if (!getenv("KES_CACHE") || !kes_env("KES_AHEAD", 1) || !kes_env("KES_FIRST", 1)) return;
@@ -2179,9 +2176,7 @@ static void first_start(void) {
         missing += access(path, R_OK) != 0;
     }
     if (missing < FIRST_FEW) return;
-    int sw, sh;
-    kes_gl_size(&sw, &sh);
-    const int longer = sw > sh ? sw : sh, shorter = sw > sh ? sh : sw, h = 480, w = longer * h / shorter & ~7;
+    const int h = 480, w = kes_picture_width();
     u8 *px = (u8 *)malloc((size_t)w * h * 4u);
     if (!px) return;
     const u64 t0 = kes_time_us();
@@ -2195,10 +2190,6 @@ static void first_start(void) {
         if (pthread_create(&th, NULL, first_main, NULL)) atomic_fetch_sub(&s_first_busy, 1);
         else pthread_detach(th);
     }
-    GLuint tex;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
     for (int shown = -1, twice = 0; atomic_load(&s_first_busy); usleep(50000)) {
         const u32 done = atomic_load(&s_first_done);
         const int percent = done >= missing ? 100 : (int)(done * 100u / missing);
@@ -2206,15 +2197,10 @@ static void first_start(void) {
         if (percent != shown || ++twice < 3) { /* the screen has more than one picture */
             if (percent != shown) twice = 0;
             first_picture(px, w, h, shown = percent);
-            glActiveTexture(GL_TEXTURE0), G.active = 0;
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            to_screen(tex, (u32)w, (u32)h, (u32)w, (u32)h, 0, 0);
-            kes_gl_swap();
+            kes_show(px, w, h);
         }
     }
-    glBindTexture(GL_TEXTURE_2D, 0), G.tex[0] = 0;
-    glDeleteTextures(1, &tex);
+    kes_show(NULL, 0, 0);
     free(px);
     printf("kes: %u programs built in %u s\n", atomic_load(&s_first_done), (u32)((kes_time_us() - t0) / 1000000u));
 }

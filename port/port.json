@@ -10,7 +10,7 @@
         "title": "Skyrim",
         "porter": [],
         "desc": "OpenSK-Vita, an open source engine for The Elder Scrolls V: Skyrim (2011), on ARM64 handhelds. Playable, early.",
-        "inst": "Needs data converted on a PC from your own copy of the 2011 release (not the Special Edition). Copy it to ports/opensk/data. The README tells how.",
+        "inst": "Copy the folder Data of your own Skyrim (the 2011 release, not the Special Edition) from your PC into ports/opensk. The first start makes the game's data from it on the handheld, in about 17 minutes on an RG34XX SP; keep it on its charger.",
         "genres": [
             "rpg",
             "adventure"

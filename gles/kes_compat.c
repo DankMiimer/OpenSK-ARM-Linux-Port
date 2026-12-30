@@ -22,9 +22,12 @@ extern Init *__init_array_start[] __attribute__((visibility("hidden"))), *__init
 static void constructors(int argc, char **argv, char **env) {
     for (Init **f = __init_array_start; f < __init_array_end; f++) (*f)(argc, argv, env);
 }
+static Main *s_main;
+static int start(int argc, char **argv, char **env) { return getenv("KES_INSTALL") ? kes_install() : s_main(argc, argv, env); }
 int __wrap___libc_start_main(Main *m, int argc, char **argv, Init *init, void (*fini)(void), void (*rtld_fini)(void), void *stack) {
     (void)init, (void)fini;
-    return old_start(m, argc, argv, constructors, NULL, rtld_fini, stack);
+    s_main = m;
+    return old_start(start, argc, argv, constructors, NULL, rtld_fini, stack);
 }
 
 /* ---- "ux0:data/opensk/NAME" is NAME in the folder KES_DATA (data): a colon is no letter for a FAT card's file names ---- */

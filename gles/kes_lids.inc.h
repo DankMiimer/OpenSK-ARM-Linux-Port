@@ -1,4 +1,4 @@
-/* Included by the changed copy of actor/actor.c: people blink. Their eyelids are bones of their own at the head (tools/extras.sh makes
+/* Included by the changed copy of actor/actor.c: people blink. Their eyelids are bones of their own at the head (tools/patch_oskc.py makes
  * them from the game's morphs BlinkLeft and BlinkRight): the name's tail "OSKLID" and how far each point goes when the eye shuts, an
  * affine map of where it is. Data without them: nobody blinks, as before. */
 #define KES_LIDS 24

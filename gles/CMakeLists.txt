@@ -4,6 +4,8 @@ cmake_minimum_required(VERSION 3.20)
 project(OpenSKGles C)
 set(OSK "" CACHE PATH "OpenSK-Vita checkout")
 set(SYS "" CACHE PATH "headers of EGL, GLES3 and SDL2 in include/, an ARM64 libSDL2.so in lib/")
+set(WMA "" CACHE PATH "ffmpeg.org's source, unpacked: the decoder of the game's voices and music")
+set(WMA_LIB "" CACHE PATH "where build_gles.sh has built it")
 set(CMAKE_C_STANDARD 11)
 set(E ${OSK}/engine)
 set(H ${CMAKE_CURRENT_SOURCE_DIR})
@@ -50,12 +52,13 @@ add_custom_command(OUTPUT ${shaped_to} COMMAND Python3::Interpreter ${H}/screen.
 
 add_executable(opensk ${src} ${renderer} ${plain} ${gen}/kes_programs.c ${gen}/gfx/gxmcheck/gxc_programs.c
   gxm_gles.c kes_gl.c kes_kernel.c kes_hooks.c kes_input.c kes_audio.c kes_compat.c kes_screen.c kes_creator.c kes_pad.c
-  kes_vsync.c kes_smooth.c kes_quality.c kes_talk.c)
+  kes_vsync.c kes_smooth.c kes_quality.c kes_talk.c kes_install.c kes_wma.c)
 add_dependencies(opensk build_id)
 target_include_directories(opensk PRIVATE ${gen} ${E} ${OSK}/shared/include ${E}/gfx/gxmcheck ${H} ${E}/quest ${OSK}/third_party) # the changed copies first
-target_include_directories(opensk SYSTEM PRIVATE ${H}/include ${SYS}/include)
+target_include_directories(opensk SYSTEM PRIVATE ${H}/include ${SYS}/include ${WMA_LIB} ${WMA})
 target_compile_definitions(opensk PRIVATE _GNU_SOURCE=1 OSK_VITA=1)
-target_compile_options(opensk PRIVATE -O3 -g1 -fno-strict-aliasing -fno-math-errno -ffunction-sections -fdata-sections -Wall -Werror=implicit-function-declaration -Wno-unused -Wno-missing-braces -include ${H}/kes_glibc.h)
+target_compile_options(opensk PRIVATE -O3 -g1 -fno-strict-aliasing -fno-math-errno -ffunction-sections -fdata-sections -Wall -Werror=implicit-function-declaration -Wno-unused -Wno-missing-braces -include ${H}/kes_glibc.h
+  -ffile-prefix-map=${WMA_LIB}=ffmpeg -ffile-prefix-map=${WMA}=ffmpeg -ffile-prefix-map=${OSK}=engine -ffile-prefix-map=${gen}=generated -ffile-prefix-map=${H}=gles -ffile-prefix-map=${CMAKE_BINARY_DIR}=build -ffile-prefix-map=${SYS}=sysroot) # whose computer it was built on is nobody's business
 set_property(SOURCE ${src} APPEND PROPERTY COMPILE_OPTIONS -include ${H}/kes_vita.h)
 set_property(SOURCE ${renderer} APPEND PROPERTY COMPILE_OPTIONS -include ${H}/kes_hooks.h)
 foreach(from ${E} ${gen}) # the engine's own files or the changed copies
@@ -67,4 +70,4 @@ foreach(f __libc_start_main fopen open stat fstat mkdir rename unlink remove pre
 endforeach()
 target_link_options(opensk PRIVATE -Wl,--gc-sections -L${SYS}/lib -Wl,--allow-shlib-undefined)
 # EGL and OpenGL ES are looked up at run time (kes_gl.c); the threads and dlopen have libraries of their own in an old glibc
-target_link_libraries(opensk PRIVATE -Wl,--as-needed SDL2 m -Wl,--no-as-needed -l:libpthread.so.0 -l:libdl.so.2)
+target_link_libraries(opensk PRIVATE ${WMA_LIB}/libavcodec/libavcodec.a ${WMA_LIB}/libavutil/libavutil.a -Wl,--as-needed SDL2 m -Wl,--no-as-needed -l:libpthread.so.0 -l:libdl.so.2)

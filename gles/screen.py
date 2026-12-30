@@ -221,7 +221,7 @@ u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
          "            const u64 one = W.room_links[r];\n"
          "            u32 other = a == r ? b : b == r ? a : (a != ROOM_NONE && (one >> a & 1u)) ? b : (b != ROOM_NONE && (one >> b & 1u)) ? a : ROOM_NONE;\n", 1),
     ],
-    "world/world_prop_havok.h": [ # the scaffold that holds a trap's rocks: it never broke, and they lay on it (its parts' ways: tools/extras.sh)
+    "world/world_prop_havok.h": [ # the scaffold that holds a trap's rocks: it never broke, and they lay on it (its parts' ways: tools/patch_oskc.py)
         ("#define PH_ROW(word, axis,", """static const OskPropHavokSeq kPhScaffoldSeq[] = {PH_QUIET("Break", .3333f), PH_QUIET("Reset", 0.f)};
 #define PH_ROW(word, axis,""", 1),
         ('    PH_ROW("@hang/mace", 1,', '    PH_ROW("riggedrockfall/", 2, 0.f, 0.f, 0.f, kPhScaffoldSeq),\n    PH_ROW("@hang/mace", 1,', 1),
@@ -472,7 +472,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "            if (a_mob) shift_prev(a, Ra, r, n, lp0);\n            if (b_mob) shift_prev(b, Rb, rb, m, lp0);\n        }\n"
          "        if (a_mob) shift(a, Ra, r, n, lam);\n        else if (!a->awake && !a->keyframed && deep > 1.f) wake_with_contacts(a, dt);\n", 1),
         ("        } else if (!b->awake && !b->keyframed && depth > 1.f) {\n", "        } else if (!b->awake && !b->keyframed && deep > 1.f) {\n", 1),
-        # a round hollow thing has more than eight pieces: a bucket eleven, a kettle seventeen (tools/extras.sh)
+        # a round hollow thing has more than eight pieces: a bucket eleven, a kettle seventeen (tools/patch_oskc.py)
         ("    u32 pfirst[8], pcount[8], npc = 1u;\n", "    u32 pfirst[24], pcount[24], npc = 1u;\n", 1),
         ("        for (u32 g = 0; g < bn && npc < 8u;) {\n", "        for (u32 g = 0; g < bn && npc < 24u;) {\n", 1),
         # people who stand still stop loose things, too, and those hide what is behind them (kes_phys.inc.h)
@@ -542,7 +542,37 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "        m->grounded = b->grounded || hop, m->swimming = b->swimming;\n", 1),
     ],
     # the game's own numbers (TESV.exe): how much quieter others speak than who is talked to, and how fast one room's echo becomes the next's
+    # voices and music as the game has them, decoded while they play (kes_voices.inc.h, kes_wma.c)
+    "audio/audio.h": [("#define OSK_AUDIO_MAX_STREAMS 8u", "#define OSK_AUDIO_MAX_STREAMS 12u", 1), ("#define OSK_AUDIO_MAX_PAKS 8u", "#define OSK_AUDIO_MAX_PAKS 12u", 1)],
+    "audio/audio_internal.h": [
+        ("static inline u64 osk_audio_entry_offset(const OskAudioEntry *e) { return (u64)e->block * OSK_PAK_DATA_ALIGN; }\n", "#include \"kes_wma.h\"\n", 1),
+        ("    u32 count;\n} OskAudioPak;\n", "    u32 count;\n    u8 raw, bytes; /* .fuz and .xwm; places in bytes */\n} OskAudioPak;\n"
+         "static inline u64 osk_audio_entry_offset(const OskAudioPak *p, const OskAudioEntry *e) { return p->bytes ? e->block : (u64)e->block * OSK_PAK_DATA_ALIGN; }\n", 1),
+        ("    OskStreamRing ring;\n    u8 *buf;\n} OskStream;\n", "    OskStreamRing ring;\n    u8 *buf;\n    KesWma *wma;\n} OskStream;\n", 1),
+    ],
+    "audio/io.c": [
+        ("OskResult osk_audio_mount(const char *path)\n", "#include \"kes_voices.inc.h\"\n\nOskResult osk_audio_mount(const char *path)\n", 1),
+        ("osk_file_read_at(&p->file, osk_audio_entry_offset(e), bank,", "osk_file_read_at(&p->file, osk_audio_entry_offset(p, e), bank,", 1),
+        ("osk_file_read_at(&pak->file, osk_audio_entry_offset(e), mem,", "osk_file_read_at(&pak->file, osk_audio_entry_offset(pak, e), mem,", 1),
+        ("    OSK_LOGI(\"audio: mounted %s (%u entries)\", path, (unsigned)p->count);\n", "    OSK_LOGI(\"audio: mounted %s (%u entries)\", path, (unsigned)p->count);\n    kes_voices_mount(a, path, p);\n", 1),
+        ("    OskStream *s = user;\n    return osk_file_read_at(&s->pak->file, s->offset + s->hdr", "    OskStream *s = user;\n    const u32 group = (u32)s->hdr.block_bytes * s->hdr.channels;\n"
+         "    if (s->wma) return kes_wma_blocks(s->wma, offset / group, bytes / group, dst);\n    return osk_file_read_at(&s->pak->file, s->offset + s->hdr", 1),
+        ("    if (s->size < sizeof s->hdr ||\n", "    if (kes_stream_open(s)) {\n    } else if (s->size < sizeof s->hdr ||\n", 1),
+        ("        if (atomic_load_explicit(&s->released, memory_order_acquire)) {\n", "        if (atomic_load_explicit(&s->released, memory_order_acquire)) {\n            kes_stream_close(s);\n", 1),
+    ],
     "audio/audio.c": [
+        ("        c.memory_bytes = 6u * 1024 * 1024;", "        c.memory_bytes = 8u * 1024 * 1024;", 1),
+        ("        c.streams = 6;", "        c.streams = OSK_AUDIO_MAX_STREAMS;", 1),
+        ("    c->offset = osk_audio_entry_offset(e);", "    c->offset = osk_audio_entry_offset(pak, e);", 1),
+        ("        s->offset = osk_audio_entry_offset(e);", "        s->offset = osk_audio_entry_offset(pak, e);", 1),
+        ("s->offset == osk_audio_entry_offset(e)", "s->offset == osk_audio_entry_offset(pak, e)", 1),
+        ("    if (e->size > a->cfg.stream_threshold)\n        return OSK_OK;", "    if (pak->raw || e->size > a->cfg.stream_threshold)\n        return OSK_OK;", 1),
+        ("p.category == OSK_SCAT_MUSIC || e->size > a->cfg.stream_threshold;", "p.category == OSK_SCAT_MUSIC || pak->raw || e->size > a->cfg.stream_threshold;", 1),
+        ("            if (p.category == OSK_SCAT_MUSIC || e->size / 4u", "            if (p.category == OSK_SCAT_MUSIC || pak->raw || e->size / 4u", 1),
+        ("static f32 clip_duration(u64 key, int allow_io)\n", "f32 kes_seconds(OskAudioPak *pak, const OskAudioEntry *e); /* kes_voices.inc.h */\nstatic f32 clip_duration(u64 key, int allow_io)\n", 1),
+        ("        OskSoundHeader sh;\n        if (osk_file_read_at(&pak->file, osk_audio_entry_offset(e), &sh, sizeof sh) != (s64)sizeof sh)\n            return -1.0f;\n        a->dur_reads++;\n        sec = header_seconds(&sh, e->size);\n",
+         "        OskSoundHeader sh;\n        if (!pak->raw && osk_file_read_at(&pak->file, osk_audio_entry_offset(pak, e), &sh, sizeof sh) != (s64)sizeof sh)\n            return -1.0f;\n        a->dur_reads++;\n"
+         "        sec = pak->raw ? kes_seconds(pak, e) : header_seconds(&sh, e->size);\n", 1),
         ("    a->reverb_transition_sec = 2.0f; ", "    a->reverb_transition_sec = 0.5f; ", 1),
         ("powf(10.0f, -6.0f / 20.0f); /* fNonHighlightSpeechAtten", "powf(10.0f, -12.0f / 20.0f); /* fNonHighlightSpeechAtten", 1),
     ],
@@ -588,7 +618,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         # the character creator (kes_creator.c)
         ("static void rm_draw(void) {\n", "static void rm_draw(void) {\n    kes_ui_as_is(kes_creator());\n", 1),
         ("    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n", "    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n    kes_ui_as_is(0);\n", 1),
-        # pictures of twice as many pixels as they say (tools/extras.sh)
+        # pictures of twice as many pixels as they say (tools/patch_oskc.py)
         ("        s_rm_img[i] = osk_gfx_ui_image(buf + im[i].data_off, im[i].width, im[i].height, im[i].format == OSK_HUD_IMG_A8,\n                                       im[i].filter);\n",
          "        const int kes_fine = im[i].data_size >= (im[i].format == OSK_HUD_IMG_A8 ? 4u : 16u) * im[i].width * im[i].height;\n"
          "        s_rm_img[i] = osk_gfx_ui_image(buf + im[i].data_off, (u32)im[i].width << kes_fine, (u32)im[i].height << kes_fine, im[i].format == OSK_HUD_IMG_A8,\n"
@@ -813,7 +843,7 @@ static void bark_done(void) {
         ("a->emo_strength, &a->blink_t, &a->gesture_phase,\n                                   sleeping, dt);\n",
          "a->emo_strength, NULL, &a->gesture_phase,\n                                   sleeping, dt);\n"
          "            a->facial.blink = a->combat_dead ? 0.f : sleeping ? 1.f : kes_blink(&a->blink_t, a->ref_id, dt);\n", 1),
-        # a dragon beats with the wing on that side, by its own clips, which upstream did not have (tools/extras.sh)
+        # a dragon beats with the wing on that side, by its own clips, which upstream did not have (tools/patch_oskc.py)
         ("       CLIP_D_TINHALE, CLIP_D_TFLAME, /*", "       CLIP_D_TINHALE, CLIP_D_TFLAME, CLIP_D_WINGL, CLIP_D_WINGR, /*", 1),
         ("    OSK_DRAGON_CLIP_TOWER_INHALE, OSK_DRAGON_CLIP_TOWER_FLAME};\n",
          "    OSK_DRAGON_CLIP_TOWER_INHALE, OSK_DRAGON_CLIP_TOWER_FLAME, OSK_AS_P(\"dragon\", \"ground_wingswipeleft.hkx\"), OSK_AS_P(\"dragon\", \"ground_wingswiperight.hkx\")};\n", 1),

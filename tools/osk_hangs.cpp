@@ -2,7 +2,7 @@
 // upstream has the whole model stand still, and only its bracket is solid. For every such model (something fixed, and bodies that hang
 // on it by hinges, one on the other): a mesh of each part that moves and one of what stands still, and a table with the weights, hinges
 // and shapes that gles/kes_hang.inc.h swings them by. All of it is read from the user's own copy of the game.
-//   osk-hangs SKYRIM_DATA OUT.osk LIST.txt...     (lists of models, as upstream's meshes_needed.txt; built and run by tools/extras.sh)
+//   osk-hangs SKYRIM_DATA OUT.osk LIST.txt...     (lists of models, as upstream's meshes_needed.txt; built by tools/build_converters.sh, run by tools/install.py)
 #include "../gles/kes_hang.h"
 #include "bsa.h"
 #include "collision.h"
@@ -210,7 +210,7 @@ int main(int argc, char **argv) {
     std::vector<KesHangPart> parts;
     for (const std::string &p : paths) {
         std::vector<u8> d;
-        if (!ends_with(p, ".nif") || p.find("/actors/") != std::string::npos || !set.extract(p, d, &err)) continue;
+        if (!ends_with(p, ".nif") || p.find("/actors/") != std::string::npos || !set.has_block(p, {"bhkLimitedHingeConstraint", "bhkMalleableConstraint"}) || !set.extract(p, d, &err)) continue;
         const std::string why = hang(p, d, meshes, all, parts);
         if (why.empty()) std::printf("%s: %u\n", p.c_str(), all.back().count);
         else if (why != "-") std::printf("not %s: %s\n", p.c_str(), why.c_str());

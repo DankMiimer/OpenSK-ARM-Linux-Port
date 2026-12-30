@@ -1,0 +1,20 @@
+Skyrim for ARM64 handhelds
+==========================
+
+This is an engine without a game. It needs your own copy of The Elder Scrolls V: Skyrim from 2011
+(Steam). The Special Edition does not work.
+
+1. On your PC, in Steam: right-click Skyrim, Manage, Browse local files.
+2. Copy the folder "Data" from there into this folder (the one with this text file in it).
+   The whole folder Skyrim is fine as well. The folder "Video" is not needed.
+3. Put the handheld on its charger and start Skyrim from its list of games.
+
+The first start makes the game's data from your files, once. That takes about 17 minutes on an
+RG34XX SP (longer on slower handhelds), with all voices and music. You can stop at any time: the
+next start goes on from there. When it is done, the game starts.
+
+Room on the card: 5.5 GB for your files, and 4.5 GB more while it works (5.5 GB on handhelds with
+1 GB of memory). Afterwards the game has 5.2 GB (3.8 GB data plus Skyrim - Voices.bsa), and the
+rest of your copied files can go; the installation asks about that.
+
+If something goes wrong, the screen says what. log.txt in this folder tells more.

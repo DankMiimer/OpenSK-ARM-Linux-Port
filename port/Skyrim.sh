@@ -58,10 +58,6 @@ echo "system: ${CFW_NAME:-$( (. /etc/os-release && echo "$NAME") 2>/dev/null)}, 
 
 data=${KES_DATA:-$GAMEDIR/data}
 mkdir -p "$data" cache
-if ! ls "$data"/*.osk >/dev/null 2>&1; then
-  say "Skyrim's converted data is missing in $data. README.md says how it is made from your own copy of the game."
-  finish 1
-fi
 [ -e "$data/shots.txt" ] || : > "$data/shots.txt" # else the engine writes three test pictures a run
 
 # The first start chooses the size of the picture: the whole screen, but no more than the graphics chip can draw at a good speed.
@@ -100,8 +96,25 @@ export KES_SCREEN=1 KES_DATA="$data" KES_CACHE="$GAMEDIR/cache" OSK_DATA="ux0:da
 if type pm_platform_helper >/dev/null 2>&1; then pm_platform_helper "$GAMEDIR/opensk"; fi
 # The way out is the system's: PortMaster's Select + Start here. KNULLI (Menu + Start twice) and BananaOS (Back twice) listen by themselves.
 [ -n "$GPTOKEYB" ] && $GPTOKEYB "opensk" &
+trouble() { say "$(grep '^kes: ' log.txt | tail -n 1 | cut -c 6-)"; }
+
+# No data for the game yet, or not all of it: the installation makes it from the player's own Skyrim files, which are somewhere in this
+# folder. It is a screen of the same program's (gles/kes_install.c), with install/install.py behind it. Data made on a PC is left alone.
+have() { ls "$data"/*.osk >/dev/null 2>&1; }
+if [ -f install/install.py ] && { [ -f "$data/install.txt" ] || ! have; } && ! grep -qx "finished $(cat install/format)" "$data/install.txt" 2>/dev/null; then
+  KES_INSTALL=$(command -v python3 || echo /usr/bin/python3) ./opensk
+  code=$?
+  echo "the installation ended with $code"
+  [ $code = 3 ] && trouble
+  [ $code = 0 ] || finish 0
+fi
+if ! have; then
+  say "Skyrim's data is missing in $data. README.md says how it is made from your own copy of the game."
+  finish 1
+fi
+
 ./opensk
 code=$?
 echo "opensk ended with $code"
-if [ $code = 3 ]; then say "$(grep '^kes: ' log.txt | tail -n 1 | cut -c 6-)"; fi
+[ $code = 3 ] && trouble
 finish 0
