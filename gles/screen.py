@@ -27,6 +27,30 @@ FILES = {
         ("    if (QG.ride_look[1] > 1.2f) QG.ride_look[1] = 1.2f;\n    if (QG.ride_look[1] < -1.2f) QG.ride_look[1] = -1.2f;\n",
          "    if (QG.ride_look[0] > 1.35f) QG.ride_look[0] = 1.35f;\n    if (QG.ride_look[0] < -1.35f) QG.ride_look[0] = -1.35f;\n"
          "    if (QG.ride_look[1] > 0.95f) QG.ride_look[1] = 0.95f;\n    if (QG.ride_look[1] < -0.85f) QG.ride_look[1] = -0.85f;\n", 1),
+        # third-person aim_ray wall clamp (matching game/camera.c:osk_camera_activate_ray) so standing near a wall/door never pierces or misses it
+        ("    const f32 rel[3] = {eye[0] - v->cam_pos[0], eye[1] - v->cam_pos[1], eye[2] - v->cam_pos[2]};\n"
+         "    const f32 along = fmaxf(0.f, rel[0] * fwd[0] + rel[1] * fwd[1] + rel[2] * fwd[2]);\n"
+         "    for (int i = 0; i < 3; i++) eye[i] = v->cam_pos[i] + fwd[i] * along;\n",
+         "    const f32 rel[3] = {eye[0] - v->cam_pos[0], eye[1] - v->cam_pos[1], eye[2] - v->cam_pos[2]};\n"
+         "    const f32 along = fmaxf(0.f, rel[0] * fwd[0] + rel[1] * fwd[1] + rel[2] * fwd[2]);\n"
+         "    f32 start[3];\n"
+         "    for (int i = 0; i < 3; i++) start[i] = v->cam_pos[i] + fwd[i] * along;\n"
+         "    OskRayHit wall;\n"
+         "    if (A.col && along > 1e-3f && osk_collision_raycast(A.col, v->cam_pos, fwd, along, &wall)) {\n"
+         "        const f32 safe = fmaxf(0.f, wall.distance - 0.5f);\n"
+         "        for (int i = 0; i < 3; i++) start[i] = v->cam_pos[i] + fwd[i] * safe;\n"
+         "    } else if (A.col) {\n"
+         "        const f32 side[3] = {start[0] - eye[0], start[1] - eye[1], start[2] - eye[2]};\n"
+         "        const f32 slen = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);\n"
+         "        if (slen > 1e-3f) {\n"
+         "            const f32 sdir[3] = {side[0] / slen, side[1] / slen, side[2] / slen};\n"
+         "            if (osk_collision_raycast(A.col, eye, sdir, slen, &wall)) {\n"
+         "                const f32 safe = fmaxf(0.f, wall.distance - 0.5f);\n"
+         "                for (int i = 0; i < 3; i++) start[i] = eye[i] + sdir[i] * safe;\n"
+         "            }\n"
+         "        }\n"
+         "    }\n"
+         "    memcpy(eye, start, 12);\n", 1),
         # hands-bound intro (Helgen Tower door behind Ralof/Ulfric): swing doors cannot be opened/closed while Activate is disabled
         ("static void door_find_target(const OskFrameView *v) {\n",
          "static int activation_off(void);\nstatic u32 talk_pick(const f32 eye[3], const f32 fwd[3], OskActorPick *out);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
@@ -241,10 +265,10 @@ static int unlock(u32 ref, u32 level) {
         ("    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n",
          "    if (kes_picked_friend(target_ref)) return;\n    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n", 1),
         ("        IT.target.owned = (u8)is_owned(IT.target.ref, IT.target.cell);\n", "        IT.target.owned = (u8)(is_owned(IT.target.ref, IT.target.cell) && !kes_free_here(&IT.target));\n", 1),
-        ("} else if (fu.sleep && is_owned(u.ref, DR.interior ? DR.interior_cell : 0)) {", "} else if (fu.sleep && is_owned(u.ref, DR.interior ? DR.interior_cell : 0) && !kes_bed_free(u.ref)) {", 1),
+        ("} else if (!bed_barred(u.ref, u.base, is_owned(u.ref, DR.interior ? DR.interior_cell : 0))) {", "} else if (!bed_barred(u.ref, u.base, is_owned(u.ref, DR.interior ? DR.interior_cell : 0) && !kes_bed_free(u.ref))) {", 1),
         ("remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n", "remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n        kes_bumped(i, pv < 250.f);\n", 1),
         ("    u32 li = level - 1u, n = 0;\n", "    u32 li = level - 1u, n = 0;\n    kes_shouted();\n", 1),
-        ("        osk_dialogue_bark(ref, CB_SAYS('I', 'D', 'L', 'E'), 0);\n", "        osk_dialogue_bark(ref, kes_idle_word(i), 0);\n", 1),
+        ("        if (!cb_keeps_quiet(ref, 7)) osk_dialogue_bark(ref, CB_SAYS('I', 'D', 'L', 'E'), 0);\n", "        if (!cb_keeps_quiet(ref, 7)) osk_dialogue_bark(ref, kes_idle_word(i), 0);\n", 1),
         ("    if (qs) osk_quest_actor_killed(qs, victim, killer);\n    if (qs) osk_quest_abilities_died", "    if (qs) osk_quest_actor_killed(qs, victim, killer);\n    kes_falls(victim);\n    if (qs) osk_quest_abilities_died", 1),
         ("            ad.heading = d[i].heading;\n        }\n        osk_actors_set_directive(d[i].ref, &ad);\n",
          "            ad.heading = d[i].heading;\n        }\n        if (ad.kind != 1 || !kes_busy(d[i].ref)) osk_actors_set_directive(d[i].ref, &ad);\n", 1),
@@ -317,7 +341,7 @@ u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
     const void *hangs = mesh ? kes_hang_clip(mesh, size) : NULL;
     if (hangs) return hangs;
 """, 1),
-        ("p->pad->kind == OSK_PROP_PAD_THINGS || dx * dx", "p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == KES_PAD_FIRE || dx * dx", 1),
+        ("p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == OSK_PROP_PAD_FLAMES || dx * dx", "p->pad->kind == OSK_PROP_PAD_THINGS || p->pad->kind == OSK_PROP_PAD_FLAMES || p->pad->kind == KES_PAD_FIRE || dx * dx", 1),
         ("!(a.flags & OSK_DOORF_SCRIPTED) : !osk_prop_pad_find(mesh) &&", "!(a.flags & OSK_DOORF_SCRIPTED) : !(osk_prop_pad_find(mesh) && osk_prop_pad_find(mesh)->kind != KES_PAD_FIRE) &&", 1),
         # what lay on a thing that moved away hung on in the air
         ("static int app_prop_place(void *user,", """void kes_phys_ground(const f32 ball[4], int wakes); /* kes_phys.inc.h */
@@ -382,14 +406,16 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("static const u16 k_res[GFX_RES_COUNT][2]", "static u16 k_res[GFX_RES_COUNT][2]", 1),
         ("static u32 res_index(u32 w, u32 h) {\n", "static u32 res_index(u32 w, u32 h) {\n    if (kes_size_is(w, h)) { k_res[3][0] = (u16)w, k_res[3][1] = (u16)h; return 3; }\n", 1),
         ("{ return atomic_exchange_explicit(&s_flip_late_us, -1, memory_order_relaxed); }", "{ return kes_late(); }", 1), # whether there is time left
+        ("    if (post || gfx_save_picture_wanted()) {\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n",
+         "    if (post || gfx_save_picture_wanted()) {\n        kes_world_done();\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
         ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_done();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
     ],
     "gfx/vita/gfx_shadow.c": [ # people's shadows: with every picture, all of them, on a map as fine as the device can (kes_shadow_*)
         ("S.quality == 1u ? 512u : 1024u;", "S.quality == 1u ? 512u : kes_shadow_res();", 1),
         ("#define SH_LIT_A_FRAME 1u ", "#define SH_LIT_A_FRAME 2u ", 1),
-        ("mv_gap = S.quality >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 2u : kes_shadow_gap();", 2),
-        ("(S.quality >= 3u ? 3u : mv_gap)", "mv_gap", 1),
-        ("(all_now || S.quality >= 3u) ? SH_SLOTS : 2u;", "SH_SLOTS;", 1),
+        ("mv_gap = mover_quality() >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 2u : kes_shadow_gap();", 2),
+        ("(mover_quality() >= 3u ? 3u : mv_gap)", "mv_gap", 1),
+        ("(all_now || mover_quality() >= 3u) ? SH_SLOTS : 2u;", "SH_SLOTS;", 1),
         ("                list->shadow_dynamic_near, 0);\n", "                list->shadow_dynamic_near, 0);\n    mover_blur(1);\n", 1),
         # and of a map's tile only the piece they cover now, or did the last time: all of it, for four tiles, are seven screens' pixels
         ("    int mv_behind;         /* more tiles than slots last time */\n", "    int mv_behind;         /* more tiles than slots last time */\n    ShPiece mv_was[2][SH_TILES], mv_now[SH_TILES], mv_both[SH_SLOTS];\n", 1),
@@ -431,7 +457,7 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
          "                SH_BLUR_TAP * in);\n    if (only) sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_NONE, 0, 0, size - 1u, size - 1u);\n    sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
         ("    for (u32 t = 0; t < SH_TILES; t++) rank[t] = 1e30f;\n", "    for (u32 t = 0; t < SH_TILES; t++) rank[t] = 1e30f, S.mv_now[t] = k_nothing;\n", 1),
         # who is ten metres away or more: with every third picture
-        ("            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t];\n", "            if (!all_now && rank[t] > 700.0f && S.mv_age[t] < 2u) continue;\n            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t];\n", 1),
+        ("            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", "            if (!all_now && rank[t] > 700.0f && S.mv_age[t] < 2u) continue;\n            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", 1),
         ("        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, e);\n        if (!mask) continue;\n",
          "        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, e);\n        if (!mask) continue;\n"
          "        piece_add(mask, dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, s_cast[i].bucket == 2);\n", 1),
@@ -529,6 +555,8 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("    if (!(l > 1.f)) return;\n    const f32 p = 0.35f", "    int kes_soft(void);\n    if (!(l > 1.f) || kes_soft()) return;\n    const f32 p = 0.35f", 1),
     ],
     "gfx/vita/gfx_resource.c": [ # nor this: the driver is told which vertices a mesh's indices use (range_of)
+        ("int gfx_texture_alpha(OskGpuTexture h, u8 *a, u32 cap, u32 *w, u32 *hh) {\n",
+         "int gfx_texture_alpha(OskGpuTexture h, u8 *a, u32 cap, u32 *w, u32 *hh) {\n    if (kes_is_etc2()) return 0; /* ETC2_EAC blocks, not BC3 */\n", 1),
         ("    int plant = h->submesh_count > 0;\n", "    if (!osk_synth_kind(h) && p->size > h->index_offset) kes_still(base + h->index_offset, p->size - h->index_offset);\n    int plant = h->submesh_count > 0;\n", 1),
         ("(m->flags & OSK_MAT_SOFT_EFFECT)) b->v[OSK_M_EXTRA1][1] = 0.35f;", "(m->flags & OSK_MAT_SOFT_EFFECT) && !kes_soft()) b->v[OSK_M_EXTRA1][1] = 0.35f;", 1),
         ("        const OskEffPal *fit;\n        if (effect_fast(m, &fit)) {", # how soft
@@ -675,7 +703,26 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
     "gfx/gxmcheck/gxc_programs.c": [("#define PROGRAMS 1024u", "#define PROGRAMS 2048u", 1)], # 1.3.0 has 1041
     "gfx/vita/gfx_program.c": [("static Registered s_reg[1024];", "static Registered s_reg[2048];", 1)],
     "gfx/vita/gfx_weather.c": [("(f32)GFX_W / (f32)GFX_H", "kes_aspect()", 1)],
-    "gfx/vita/gfx_post.c": [("h * (f32)GFX_H / (f32)GFX_W", "h / kes_aspect()", 1)],
+    "gfx/vita/gfx_post.c": [
+        ("h * (f32)GFX_H / (f32)GFX_W", "h / kes_aspect()", 1),
+        # save screenshots (#216): GL textures have width rw (no stride padding), and live in GL FBOs rather than CPU RAM
+        ("    if (!smaller(P.rt, &P.surf, POST_W, POST_H, &t, (f32)g_gfx.rw / (f32)g_gfx.disp_stride[g_gfx.back], idx) ||\n",
+         "    if (!smaller(P.rt, &P.surf, POST_W, POST_H, &t, 1.0f, idx) ||\n", 1),
+        ("        u32 row[OSK_SAVE_PICTURE_W];\n"
+         "        u16 *to = V.px;\n"
+         "        for (u32 y = 0; y < OSK_SAVE_PICTURE_H; y++) {\n"
+         "            memcpy(row, (const u32 *)V.mem.ptr + y * OSK_SAVE_PICTURE_W, sizeof row); /* (uncached memory: copied out in long reads) */\n"
+         "            for (u32 x = 0; x < OSK_SAVE_PICTURE_W; x++) *to++ = (u16)((row[x] & 0xF8u) << 8 | (row[x] >> 5 & 0x7E0u) | (row[x] >> 19 & 0x1Fu));\n"
+         "        }\n",
+         "        static u32 kes_rgba[OSK_SAVE_PICTURE_W * OSK_SAVE_PICTURE_H];\n"
+         "        if (kes_read_image(V.mem.ptr, OSK_SAVE_PICTURE_W, OSK_SAVE_PICTURE_H, kes_rgba)) {\n"
+         "            u16 *to = V.px;\n"
+         "            for (u32 i = 0; i < OSK_SAVE_PICTURE_W * OSK_SAVE_PICTURE_H; i++) {\n"
+         "                const u32 p = kes_rgba[i];\n"
+         "                *to++ = (u16)((p & 0xF8u) << 8 | (p >> 5 & 0x7E0u) | (p >> 19 & 0x1Fu));\n"
+         "            }\n"
+         "        }\n", 1),
+    ],
     "swf/swf_lib.c": [ # what a menu sees of its stage
         ("    Val ra[4] = {V_num(0), V_num(0), V_num(w), V_num(h)}, sa[4]",
          "    double seen[4];\n    kes_ui_rect(w, h, seen);\n    Val ra[4] = {V_num(seen[0]), V_num(seen[1]), V_num(seen[2]), V_num(seen[3])}, sa[4]", 1),
@@ -732,7 +779,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("void swfm_call(const char *path, int argc, const SwfVal *argv) { swf_call", # which pictures of buttons it shows
          "void swfm_call(const char *path, int argc, const SwfVal *argv) {\n    const size_t n = strlen(path);\n    SwfVal xbox[2];\n"
          "    if (argc == 2 && kes_xbox() && n >= 11 && !strcmp(path + n - 11, \"SetPlatform\")) xbox[0] = swf_num(2), xbox[1] = argv[1], argv = xbox;\n    swf_call", 1),
-        ("    if (W.p) swf_draw(W.p, emit, NULL);\n", "    if (W.p) kes_ui_movie(k_menus[M.cur].file), kes_ui_step(W.p, k_menus[M.cur].file), swf_draw(W.p, emit, NULL), kes_ui_movie(NULL), kes_map_draw(k_menus[M.cur].file);\n", 2),
+        ("    if (W.p) swf_draw(W.p, emit, NULL);\n", "    if (W.p) kes_ui_movie(k_menus[M.cur].file), kes_ui_step(W.p, k_menus[M.cur].file), swf_draw(W.p, emit, NULL), kes_ui_movie(NULL);\n", 2),
     ],
     "ui/ui_swf_talk.c": [ # the engine's larger text stops at the edges that are left
         ("#define LIST_MAX_WIDTH 555.f\n", "#define LIST_MAX_WIDTH fminf(555.f, (0.5f * kes_ui_wide() - 159.f + KES_TALK_X) / 0.8f)\n", 1),
@@ -926,7 +973,9 @@ static void bark_done(void) {
         ("        const char *an = in->ammo_shown && in->ammo_name ? in->ammo_name : NULL;\n",
          "        extern int osk_dialogue_active(void);\n        const char *an = in->ammo_shown && in->ammo_name && !osk_dialogue_active() ? in->ammo_name : NULL;\n", 1),
         ('sprite("btn_PS3_A")', 'sprite(KES_PIC(sprite, "A"))', 1), ('sprite("btn_PS3_B")', 'sprite(KES_PIC(sprite, "B"))', 1),
-        ("    if (in->back && !in->dead) {\n", "    kes_pad_back(in->back && !in->dead);\n    if (in->back && !in->dead) {\n", 1),
+        ("    if (in->back && !in->dead) {\n", "    kes_pad_back(in->back && !in->dead);\n    if (in->back && !in->dead) {\n        g0 = o->quad_count;\n", 1),
+        ("            if (b) quad(o, b->image, floorf(right - w - b->w - 6.f), floorf(OSK_HUD_H * 0.941f - b->h * 0.5f), b->w, b->h, b->u, b->v, b->w, b->h, 0xFFFFFFFFu);\n        }\n    }\n",
+         "            if (b) quad(o, b->image, floorf(right - w - b->w - 6.f), floorf(OSK_HUD_H * 0.941f - b->h * 0.5f), b->w, b->h, b->u, b->v, b->w, b->h, 0xFFFFFFFFu);\n        }\n        kes_hud_band(g0, o->quad_count, KES_BAND_BOT);\n    }\n", 1),
         ("grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n", "grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n        kes_hud_band(g0, o->quad_count, KES_BAND_MID);\n", 1),
         # where the compass is large: the texts of the upper corners under it; the meters, which cannot be wider, a little higher (more, and
         # their frames look squashed)
@@ -1018,17 +1067,17 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("            if (d > 1500.f && want_run < 0.45f && !a->q_dir) want_run = 0.45f;\n", "", 1),
         # he keeps a seat or his work for a while (kes_sides.inc.h), and the table until he has eaten
         ("a->furn_timer = 20.f + 40.f * rng_f(&a->rng);", "a->furn_timer = kes_sits_for(a);", 2),
-        ("(a->q_rests == OSK_ACTOR_REST_SLEEP || a->q_rests == OSK_ACTOR_REST_SIT) : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT) return 1;",
-         "a->q_rests : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->proc == OSK_PROC_EAT) return 1;", 1),
+        ("(a->q_rests == OSK_ACTOR_REST_SLEEP || a->q_rests == OSK_ACTOR_REST_SIT) : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->furn_use == FU_BEAR_LIES) return 1;",
+         "a->q_rests : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->proc == OSK_PROC_EAT || a->furn_use == FU_BEAR_LIES) return 1;", 1),
         # he strolls to a spot on the mesh, not up to 128 units beside it: that was in the table, in the shelves or in the wall
         ("if (len >= 32.f && osk_nav_locate(p, &nz) &&", "if (len >= 32.f && osk_nav_over(p, &nz) &&", 1),
         ("        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n", "        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n"
          "        if (a->home_radius < G.cfg.wander_radius) a->home_radius = G.cfg.wander_radius; /* (who has none: not on the spot where the quest had him) */\n", 1),
         # held up by a table he trembled for three seconds (knee and chest looked at by turns, a step in and pushed out): both, while he touches it
-        ("    for (int i = 0; i < 2; i++) {\n        const f32 h = i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
+        ("    for (int i = 0; i < 2; i++) {\n        if (turns && (G.frame + (a->ref_id >> 1) & 1u) == (u32)i) continue; /* far off: one of the two a frame */\n        const f32 h = i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
          "        const f32 o[3] = {a->pos[0], a->pos[1], a->pos[2] + (k >> 2 & 1u ? 1.75f * knee : knee)};\n",
          "    const int held = a->wall_t > 0.f;\n"
-         "    for (int i = 0; i < (held ? 6 : 2); i++) {\n        const f32 h = held ? h0 + (i > 3 ? -0.55f : i > 1 ? 0.55f : 0.f) : i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
+         "    for (int i = 0; i < (held ? 6 : 2); i++) {\n        if (!held && turns && (G.frame + (a->ref_id >> 1) & 1u) == (u32)i) continue;\n        const f32 h = held ? h0 + (i > 3 ? -0.55f : i > 1 ? 0.55f : 0.f) : i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
          "        const f32 o[3] = {a->pos[0], a->pos[1], a->pos[2] + ((held ? (u32)i & 1u : k >> 2 & 1u) ? 1.75f * knee : knee)};\n", 1),
         # ... which stops him or turns him aside, but never throws him back (two edges together did, and the next step went forward again)
         ("            const f32 on = (nx - a->pos[0]) * sx + (ny - a->pos[1]) * cy;\n",
@@ -1073,12 +1122,17 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", "        if (can_walk && kes_round(a, col, dt, &want_turn)) break;\n        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", 1),
         # where a quest has somebody he moves about there, not where his day would have had him, nor to bed because it is night
         ("            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
-         "                u32 mask = furn_kinds_for(a->proc);\n                int need = a->proc != OSK_PROC_SANDBOX && a->proc != OSK_PROC_IDLE_MARKER;\n",
+         "                /* an animal has no packages here: what is put down near it is for it. The bear's says nothing but to lie there */\n"
+         "                const int beast = S->beast_use >= 0, marker = S->beast_use == FU_BEAR_LIES;\n"
+         "                u32 mask = beast ? 1u << OSK_FURN_OTHER : furn_kinds_for(a->proc);\n"
+         "                int need = marker || (!beast && a->proc != OSK_PROC_SANDBOX && a->proc != OSK_PROC_IDLE_MARKER);\n",
          "            if (a->q_dir == 1) memcpy(a->home, a->q_goal, sizeof a->home), a->home_radius = a->q_radius < 512.f ? a->q_radius : 512.f;\n"
          "            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
+         "                const int beast = S->beast_use >= 0, marker = S->beast_use == FU_BEAR_LIES;\n"
          "                const u8 kes_proc = a->q_dir == 1 ? (u8)kes_roams(a->ref_id) : a->proc;\n"
-         "                u32 mask = furn_kinds_for(kes_proc);\n                int need = kes_proc != OSK_PROC_SANDBOX && kes_proc != OSK_PROC_IDLE_MARKER;\n", 1),
-        ("                f32 r = need && G.loc.cell ? 1e5f : a->home_radius + 128.f;\n", "                f32 r = need && G.loc.cell ? 1e5f : a->q_dir == 1 ? a->home_radius : a->home_radius + 128.f;\n", 1),
+         "                u32 mask = beast ? 1u << OSK_FURN_OTHER : furn_kinds_for(kes_proc);\n"
+         "                int need = marker || (!beast && kes_proc != OSK_PROC_SANDBOX && kes_proc != OSK_PROC_IDLE_MARKER);\n", 1),
+        ("                f32 r = need && G.loc.cell && !marker ? 1e5f : a->home_radius + 128.f;\n", "                f32 r = need && G.loc.cell && !marker ? 1e5f : a->q_dir == 1 ? a->home_radius : a->home_radius + 128.f;\n", 1),
         ("static int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", "u32 kes_roams(u32 ref); /* kes_places.inc.h */\nstatic int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", 1),
         (END, '#include "kes_actor.inc.h"\n', 1),
     ],
@@ -1250,7 +1304,7 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
     "gfx/vita/gfx_text.c": [
         ("gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return -1;\n", "gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return kes_no_room(stride * h * bpp), -1;\n", 1),
         ("gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return -1;\n", "gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return kes_no_room(size), -1;\n", 1),
-        ("#define MAX_TEXT_QUADS 1536\n", "#define MAX_TEXT_QUADS 4096\n", 1), # a letter is three with its shadow: a message over a full menu broke off
+        ("#define MAX_TEXT_QUADS 3072", "#define MAX_TEXT_QUADS 4096", 1), # a letter is three with its shadow: a message over a full menu broke off
         ("    s_quad_img[s_quads] = s_cur_img;\n", "    kes_place(&v[0].x, sizeof *v, s_cur_img && s_cur_img == gfx_localmap_image());\n    s_quad_img[s_quads] = s_cur_img;\n", 1),
         ("        v[at[i]].add = add & 0xFFFFFFu;\n    }\n", "        v[at[i]].add = add & 0xFFFFFFu;\n    }\n    kes_place(&v[0].x, sizeof *v, image && image == gfx_localmap_image());\n", 1),
         ("{2.0f / GFX_W, -2.0f / GFX_H, -1.0f, 1.0f}", "{2.0f / GFX_W, -2.0f / kes_ui_height(), -1.0f, 1.0f}", 1),

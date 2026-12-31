@@ -57,6 +57,11 @@ typedef enum SceGxmStencilOp { SCE_GXM_STENCIL_OP_KEEP, SCE_GXM_STENCIL_OP_REPLA
 typedef enum SceGxmTwoSidedMode { SCE_GXM_TWO_SIDED_DISABLED, SCE_GXM_TWO_SIDED_ENABLED } SceGxmTwoSidedMode;
 typedef enum SceGxmFragmentProgramMode { SCE_GXM_FRAGMENT_PROGRAM_ENABLED, SCE_GXM_FRAGMENT_PROGRAM_DISABLED } SceGxmFragmentProgramMode;
 typedef enum SceGxmRegionClipMode { SCE_GXM_REGION_CLIP_NONE, SCE_GXM_REGION_CLIP_OUTSIDE } SceGxmRegionClipMode;
+typedef enum SceGxmVisibilityTestMode { SCE_GXM_VISIBILITY_TEST_DISABLED, SCE_GXM_VISIBILITY_TEST_ENABLED } SceGxmVisibilityTestMode;
+typedef enum SceGxmVisibilityTestOp { SCE_GXM_VISIBILITY_TEST_OP_INCREMENT, SCE_GXM_VISIBILITY_TEST_OP_SET } SceGxmVisibilityTestOp;
+typedef enum SceGxmTextureType {
+    SCE_GXM_TEXTURE_LINEAR = 0, SCE_GXM_TEXTURE_SWIZZLED = 1, SCE_GXM_TEXTURE_TILED = 2, SCE_GXM_TEXTURE_CUBE = 3
+} SceGxmTextureType;
 typedef enum SceGxmSceneFlags { SCE_GXM_SCENE_FRAGMENT_SET_DEPENDENCY = 1, SCE_GXM_SCENE_VERTEX_WAIT_FOR_DEPENDENCY = 2 } SceGxmSceneFlags;
 typedef enum SceGxmBlendFunc { SCE_GXM_BLEND_FUNC_NONE, SCE_GXM_BLEND_FUNC_ADD } SceGxmBlendFunc;
 typedef enum SceGxmBlendFactor {
@@ -195,6 +200,10 @@ void sceGxmSetFrontStencilFunc(SceGxmContext *ctx, SceGxmStencilFunc f, SceGxmSt
 void sceGxmSetBackStencilFunc(SceGxmContext *ctx, SceGxmStencilFunc f, SceGxmStencilOp fail, SceGxmStencilOp zfail, SceGxmStencilOp pass, unsigned char rmask, unsigned char wmask);
 void sceGxmSetFrontStencilRef(SceGxmContext *ctx, unsigned int r);
 void sceGxmSetBackStencilRef(SceGxmContext *ctx, unsigned int r);
+int sceGxmSetVisibilityBuffer(SceGxmContext *ctx, void *bufferBase, unsigned int stridePerCore);
+void sceGxmSetFrontVisibilityTestEnable(SceGxmContext *ctx, SceGxmVisibilityTestMode enable);
+void sceGxmSetFrontVisibilityTestIndex(SceGxmContext *ctx, unsigned int index);
+void sceGxmSetFrontVisibilityTestOp(SceGxmContext *ctx, SceGxmVisibilityTestOp op);
 
 int sceGxmTextureInitLinear(SceGxmTexture *t, const void *data, SceGxmTextureFormat f, unsigned int w, unsigned int h, unsigned int mips);
 int sceGxmTextureInitTiled(SceGxmTexture *t, const void *data, SceGxmTextureFormat f, unsigned int w, unsigned int h, unsigned int mips);
@@ -208,6 +217,11 @@ int sceGxmTextureSetUAddrMode(SceGxmTexture *t, SceGxmTextureAddrMode m);
 int sceGxmTextureSetVAddrMode(SceGxmTexture *t, SceGxmTextureAddrMode m);
 int sceGxmTextureSetLodBias(SceGxmTexture *t, unsigned int b);
 unsigned int sceGxmTextureGetLodBias(const SceGxmTexture *t);
+unsigned int sceGxmTextureGetWidth(const SceGxmTexture *t);
+unsigned int sceGxmTextureGetHeight(const SceGxmTexture *t);
+SceGxmTextureType sceGxmTextureGetType(const SceGxmTexture *t);
+SceGxmTextureFormat sceGxmTextureGetFormat(const SceGxmTexture *t);
+void *sceGxmTextureGetData(const SceGxmTexture *t);
 
 int sceGxmTransferCopy(uint32_t w, uint32_t h, uint32_t key, uint32_t keyMask, SceGxmTransferColorKeyMode km,
                        SceGxmTransferFormat sf, SceGxmTransferType st, const void *s, uint32_t sx, uint32_t sy, int32_t ss,

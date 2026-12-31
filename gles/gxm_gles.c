@@ -2672,6 +2672,30 @@ int sceGxmEndScene(SceGxmContext *ctx, const SceGxmNotification *v, const SceGxm
 
 void kes_world_done(void) { emit(OP_WORLD, 0); }
 
+typedef struct ReadAsk { u32 addr, w, h; void *dst; int ok; } ReadAsk;
+static void image_read_cb(void *arg) {
+    ReadAsk *a = (ReadAsk *)arg;
+    for (int i = 0; i < IMAGES; i++) {
+        if (!s_img[i].used || s_img[i].addr != a->addr || s_img[i].f16) continue;
+        if (s_img[i].w < a->w || s_img[i].h < a->h) break;
+        const GLuint was = G.fbo, fbo = image_fbo(&s_img[i], 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glReadPixels(0, 0, (GLsizei)a->w, (GLsizei)a->h, GL_RGBA, GL_UNSIGNED_BYTE, a->dst);
+        glBindFramebuffer(GL_FRAMEBUFFER, was), G.fbo = was;
+        a->ok = 1;
+        break;
+    }
+}
+int kes_read_image(const void *surf, unsigned w, unsigned h, void *dst) {
+    const u32 addr = addr_of(surf);
+    if (!addr || !dst || !w || !h) return 0;
+    ReadAsk a = {addr, w, h, dst, 0};
+    call(image_read_cb, &a);
+    return a.ok;
+}
+
 /* ---- drawing ---- */
 void sceGxmSetVertexProgram(SceGxmContext *ctx, const SceGxmVertexProgram *p) { (void)ctx, P.vp = p, put_ptr(emit(OP_VP, 2), p); }
 void sceGxmSetFragmentProgram(SceGxmContext *ctx, const SceGxmFragmentProgram *p) { (void)ctx, P.fp = p, put_ptr(emit(OP_FP, 2), p); }
@@ -2781,6 +2805,13 @@ void sceGxmSetBackStencilFunc(SceGxmContext *ctx, SceGxmStencilFunc f, SceGxmSte
 }
 void sceGxmSetFrontStencilRef(SceGxmContext *ctx, unsigned int r) { (void)ctx, P.fixed.ref[0] = (u8)r; }
 void sceGxmSetBackStencilRef(SceGxmContext *ctx, unsigned int r) { (void)ctx, P.fixed.ref[1] = (u8)r; }
+int sceGxmSetVisibilityBuffer(SceGxmContext *ctx, void *bufferBase, unsigned int stridePerCore) {
+    (void)ctx, (void)bufferBase, (void)stridePerCore;
+    return SCE_GXM_ERROR_INVALID_VALUE; /* no hardware visibility buffer on GLES */
+}
+void sceGxmSetFrontVisibilityTestEnable(SceGxmContext *ctx, SceGxmVisibilityTestMode enable) { (void)ctx, (void)enable; }
+void sceGxmSetFrontVisibilityTestIndex(SceGxmContext *ctx, unsigned int index) { (void)ctx, (void)index; }
+void sceGxmSetFrontVisibilityTestOp(SceGxmContext *ctx, SceGxmVisibilityTestOp op) { (void)ctx, (void)op; }
 
 /* ---- texture descriptors ---- */
 static int tex_init(SceGxmTexture *t, const void *data, u32 f, u32 w, u32 h, u32 mips, u32 layout) {
@@ -2809,6 +2840,12 @@ int sceGxmTextureSetUAddrMode(SceGxmTexture *t, SceGxmTextureAddrMode m) { retur
 int sceGxmTextureSetVAddrMode(SceGxmTexture *t, SceGxmTextureAddrMode m) { return tw_bit(t, TW_VCLAMP, m == SCE_GXM_TEXTURE_ADDR_CLAMP); }
 int sceGxmTextureSetLodBias(SceGxmTexture *t, unsigned int b) { t->w[1] = (t->w[1] & 0x00FFFFFFu) | (b & 63u) << TW_BIAS_SHIFT; return 0; }
 unsigned int sceGxmTextureGetLodBias(const SceGxmTexture *t) { return t->w[1] >> TW_BIAS_SHIFT & 63u; }
+unsigned int sceGxmTextureGetWidth(const SceGxmTexture *t) { return t ? t->w[2] & 0xFFFFu : 0u; }
+unsigned int sceGxmTextureGetHeight(const SceGxmTexture *t) { return t ? t->w[2] >> 16 : 0u; }
+SceGxmTextureType sceGxmTextureGetType(const SceGxmTexture *t) { return t ? (SceGxmTextureType)tw_layout(t->w[1]) : SCE_GXM_TEXTURE_LINEAR; }
+SceGxmTextureFormat sceGxmTextureGetFormat(const SceGxmTexture *t) { return t ? (SceGxmTextureFormat)tw_format(t->w[1]) : SCE_GXM_TEXTURE_FORMAT_NONE; }
+void *sceGxmTextureGetData(const SceGxmTexture *t) { return t && t->w[0] ? ptr_of(t->w[0]) : NULL; }
+int kes_is_etc2(void) { return s_etc2; }
 
 /* ---- the 2D engine: the renderer copies with the processor when it is told no ---- */
 int sceGxmTransferCopy(uint32_t w, uint32_t h, uint32_t key, uint32_t keyMask, SceGxmTransferColorKeyMode km,

@@ -1,6 +1,6 @@
 # OpenSK-ARM-Linux-Port
 
-Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0). One download works across KNULLI, BananaOS, ArkOS, muOS, ROCKNIX, AmberELEC, and spruceOS — with or without PortMaster.
+Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by [OpenSK-Vita v1.4.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.4.0). One download works across KNULLI, BananaOS, ArkOS, muOS, ROCKNIX, AmberELEC, and spruceOS — with or without PortMaster.
 
 > **Early / playable.** No game files are included. You must own a legal PC copy of **Skyrim (2011)** or **Legendary Edition** (**Special Edition / Anniversary Edition does not work**).
 >
@@ -9,7 +9,7 @@ Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by
 
 ## Quick Install
 
-1. **Download [`opensk.zip`](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest/download/opensk.zip)** from [Releases](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest) (you do **not** need the `ffmpeg` file — that's just license source code). Unpack it (`Skyrim.sh` + `opensk/`) into your handheld's ports folder, or drop `opensk.zip` directly into PortMaster's `autoinstall/` folder.
+1. **Download [`skyrim.zip`](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest/download/skyrim.zip)** from [Releases](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest) (you do **not** need the `ffmpeg` file — that's just license source code). Unpack it (`Skyrim.sh` + `opensk/`) into your handheld's ports folder, or drop `skyrim.zip` directly into PortMaster's `autoinstall/` folder.
 2. **Copy your Skyrim (2011) files** from your PC into the `opensk/` folder ([need help finding/buying it on Steam?](docs/steam-guide.md)):
    - In Steam (using [Skyrim 2011 / AppID 72850](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)): right-click **The Elder Scrolls V: Skyrim** → **Manage** → **Browse local files** → copy the **`Data`** folder into `opensk/`.
    - `Strings` and `Interface` are required; `Video` can be skipped. Add-ons (including Legendary Edition DLCs) and mods are ignored.
@@ -26,7 +26,7 @@ Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by
 | muOS | `ROMS/Ports` for `Skyrim.sh`, `ports/opensk` for `opensk/` |
 | spruceOS | `Roms/PORTS` for `Skyrim.sh`, `Roms/ports/opensk` for `opensk/` |
 
-*Need [PortMaster](https://portmaster.games)?* Not required on KNULLI or BananaOS; recommended on other systems so the launcher gets your controls, screen size, and Python 3. To update later, just unpack a newer `opensk.zip` over the old one — saves, settings, and data are kept.
+*Need [PortMaster](https://portmaster.games)?* Not required on KNULLI or BananaOS; recommended on other systems so the launcher gets your controls, screen size, and Python 3. To update later, just unpack a newer `skyrim.zip` over the old one — saves, settings, and data are kept.
 
 ## Controls & In-Game Settings
 
@@ -129,7 +129,7 @@ The upstream OpenSK-Vita engine and renderer are compiled directly against a cus
 Requires Linux or WSL with Bash, CMake 3.20+, Ninja, Python 3, and `aarch64-linux-gnu-gcc/g++`. `SYSROOT` needs `include/{EGL,GLES3,KHR,SDL2}` and an ARM64 `lib/libSDL2.so`.
 
 ```bash
-git clone --depth 1 --branch v1.3.0 https://github.com/j-w-i/OpenSK-Vita.git engine
+git clone --depth 1 --branch v1.4.0 https://github.com/j-w-i/OpenSK-Vita.git engine
 bash build_gles.sh engine SYSROOT FFMPEG build     # -> build/opensk
 ```
 
@@ -137,7 +137,7 @@ To build the release zip with static ARM64 converters (`ETCPAK` = checkout of [e
 
 ```bash
 bash tools/build_converters.sh engine ETCPAK converters ZLIB
-bash tools/package.sh engine build/opensk converters opensk.zip
+bash tools/package.sh engine build/opensk converters skyrim.zip
 ```
 
 ### Converting data on a PC instead of a handheld

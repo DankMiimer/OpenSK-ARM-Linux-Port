@@ -44,7 +44,9 @@ int sceClibPrintf(const char *fmt, ...) {
 /* The end of the program. The threads are in the middle of something: nothing is taken down, the system does that. */
 int sceKernelExitProcess(int res) {
     extern void osk_platform_shutdown(void);
-    usleep(300000); /* a save being written */
+    extern int osk_save_io_busy(void);
+    for (int i = 0; i < 60 && osk_save_io_busy(); i++) usleep(50000); /* let any in-flight save finish writing (up to 3 s) */
+    usleep(100000);
     osk_platform_shutdown();
     fflush(NULL);
     _exit(res);

@@ -48,7 +48,7 @@ WORLDS = "world.tamriel world.worlds world.interiors"
 WORLDS2 = "world2.tamriel world2.worlds world2.interiors"
 ACTORS = "actors actors.npc actors.static"
 TASKS = [Task(*x) for x in (
-    ("records", 27, 1, 490, "", "records.osk actor_records.osk", "Items, people, dialogue", "actors_meshes_needed.txt actors_static_needed.txt actors_variants.txt wardrobe_needed.txt"),
+    ("records", 27, 1, 490, "", "records.osk actor_records.osk bookpics.osk", "Items, people, dialogue", "actors_meshes_needed.txt actors_static_needed.txt actors_variants.txt wardrobe_needed.txt"),
     ("scripts", 11, 1, 410, "", "scripts.osk", "Scripts"),
     ("questai", 15, 1, 455, "", "quest_ai.osk", "Quests"),
     ("env", 38, 1, 200, "", "env.osk roomenv.osk sky.osk stars.osk stars_tex.osk skyfx.osk", "Weather, sky and stars", "env_textures_needed.txt"),
