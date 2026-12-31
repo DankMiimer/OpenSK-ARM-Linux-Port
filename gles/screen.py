@@ -29,7 +29,7 @@ FILES = {
          "    if (QG.ride_look[1] > 0.95f) QG.ride_look[1] = 0.95f;\n    if (QG.ride_look[1] < -0.85f) QG.ride_look[1] = -0.85f;\n", 1),
         # hands-bound intro (Helgen Tower door behind Ralof/Ulfric): swing doors cannot be opened/closed while Activate is disabled
         ("static void door_find_target(const OskFrameView *v) {\n",
-         "static int activation_off(void);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
+         "static int activation_off(void);\nstatic u32 talk_pick(const f32 eye[3], const f32 fwd[3], OskActorPick *out);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
         ("        if (sw) {\n            if (swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n",
          "        if (sw) {\n            if (!activation_off() && swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n", 1),
         ("    if (sw && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n",
@@ -45,7 +45,7 @@ FILES = {
          "    f32 rad = ref->sphere[3] < 40.f ? ref->sphere[3] : 40.f;\n    if (got && hit.distance < t - rad) return;\n", 1),
         ("    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n",
          "    OskActorPick kes_apk;\n"
-         "    const f32 kes_npc_d = !activation_off() && osk_actors_pick(eye, fwd, reach, 0, &kes_apk) ? kes_apk.dist : 1e9f;\n"
+         "    const f32 kes_npc_d = !activation_off() && talk_pick(eye, fwd, &kes_apk) ? kes_apk.dist : 1e9f;\n"
          "    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n"
          "        if (kes_npc_d < hit.distance - 4.f) return;\n", 1),
         ("    const u32 sw = swing_pick(NULL, eye, fwd, reach, got ? hit.distance : 1e9f);\n",
@@ -78,6 +78,24 @@ FILES = {
          "    void kes_witems_hit(u32 ref);\n"
          "    kes_witems_hit(got_hit && hit.distance <= reach ? hit_ref(&hit, NULL) : 0u);\n"
          "    osk_witems_pick(eye, fwd, reach, occluder, &IT.target);\n", 1),
+        # suppress item/lever/seat targeting while hands are bound (activation_off), let living talkable NPCs win over items behind them,
+        # and remove the 25-degree pitchless cone dead-zone in use_frame
+        ("    if (DR.target || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || osk_dialogue_active() ||\n"
+         "        (CB.ok && CB.pc.dead))\n        return;\n",
+         "    if (DR.target || activation_off() || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || osk_dialogue_active() ||\n"
+         "        (CB.ok && CB.pc.dead))\n        return;\n", 1),
+        ("    if (IT.target.type != OSK_WTARGET_NONE && beast_barred(IT.target.ref)) memset(&IT.target, 0, sizeof IT.target);\n",
+         "    if (IT.target.type != OSK_WTARGET_NONE) {\n"
+         "        OskActorPick kes_lpk;\n"
+         "        if (talk_pick(eye, fwd, &kes_lpk) && kes_lpk.dist < IT.target.dist - 4.f) memset(&IT.target, 0, sizeof IT.target);\n"
+         "    }\n"
+         "    if (IT.target.type != OSK_WTARGET_NONE && beast_barred(IT.target.ref)) memset(&IT.target, 0, sizeof IT.target);\n", 1),
+        ("    if (!qs || DR.target || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || app_paused() ||\n"
+         "        osk_dialogue_active() || (CB.ok && CB.pc.dead))\n        return;\n",
+         "    if (!qs || DR.target || activation_off() || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || app_paused() ||\n"
+         "        osk_dialogue_active() || (CB.ok && CB.pc.dead))\n        return;\n", 1),
+        ("    if (osk_actors_pick(r.eye, r.fwd, 200.f, OSK_ACTOR_PICK_CONE, &pk) && pk.dist < u.dist + 16.f) return; /* somebody in front */\n",
+         "    if (talk_pick(r.eye, r.fwd, &pk) && pk.dist < u.dist + 16.f) return; /* somebody in front */\n", 1),
         # what hangs on hinges is solid, and swings (kes_hang.inc.h)
         ("static void phys_frame(f32 dt) {\n", "#include \"kes_hang.h\"\nstatic void phys_frame(f32 dt) {\n", 1),
         ("    app_phys_frame(A.col, paused ? 0.f : dt, A.player.pos);\n",
@@ -347,6 +365,14 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("(hand && !down) || ", "(hand && GR.kept && (in->pressed & OSK_BTN_CROSS)) || ", 1),
         ("            grab_drop();\n            return;\n        }\n        const f32 d[3]",
          "            grab_drop();\n            in->pressed &= ~(u32)OSK_BTN_CROSS;\n            return;\n        }\n        if (!down) GR.kept = 1;\n        const f32 d[3]", 1),
+        ("        if (!ref || osk_actors_pick(eye, fwd, 200.f, OSK_ACTOR_PICK_CONE, &(OskActorPick){0})) return; /* (somebody to talk to) */\n",
+         "        if (!ref || talk_pick(eye, fwd, NULL)) return; /* (somebody to talk to) */\n", 1),
+    ],
+    "app/app_sit.inc.h": [ # no phantom Sit prompt while hands are bound, and no 25-degree cone dead-zone near NPCs
+        ("    if (SU.state || s_sit.active || s_use.ref || IT.target.type != OSK_WTARGET_NONE || DR.target || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE ||\n",
+         "    if (SU.state || s_sit.active || s_use.ref || IT.target.type != OSK_WTARGET_NONE || DR.target || activation_off() || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE ||\n", 1),
+        ("    if (osk_actors_pick(eye, fwd, 200.f, OSK_ACTOR_PICK_CONE, &pk) && pk.dist < hit.distance + 16.f) return;\n",
+         "    if (talk_pick(eye, fwd, &pk) && pk.dist < hit.distance + 16.f) return;\n", 1),
     ],
     "gfx/vita/gfx_gxm.c": [
         # a texture's levels blend into one another: without it the ground has hard lines between sharp and smeared, which walk along with the player
@@ -714,6 +740,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("#define SUB_MAX_WIDTH 1180.f\n", "#define SUB_MAX_WIDTH fminf(1180.f, kes_ui_wide() - 40.f)\n", 1),
         ("#define SUB_BOTTOM 355.f\n", "#define SUB_BOTTOM (355.f - kes_ui_cut() + KES_TALK_Y)\n", 1),
         ("#define SUB_MAX_HEIGHT 190.f ", "#define SUB_MAX_HEIGHT (190.f - kes_ui_cut() + 1.15f * KES_TALK_Y) ", 1),
+        ("    return scale <= 1.f ? w : fminf(w * scale, fmaxf(w, LIST_MAX_WIDTH));\n", "    return fminf(w * fmaxf(scale, 1.f), LIST_MAX_WIDTH);\n", 1),
         ("    const f32 w = scale <= 1.f ? b->w : fminf(b->w * scale, fmaxf(b->w, SUB_MAX_WIDTH));\n", "    const f32 w = fminf(b->w * fmaxf(scale, 1.f), SUB_MAX_WIDTH);\n", 1),
         ("    swfm_setn(f, \"_x\", b->x + (b->w - w) * 0.5f);\n    swfm_setn(f, \"_y\", fminf(", "    swfm_setn(f, \"_x\", b->x + (b->w - w) * 0.5f + KES_TALK_X);\n    swfm_setn(f, \"_y\", fminf(", 1),
     ],

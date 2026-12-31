@@ -22,9 +22,11 @@ int osk_app_race_menu_open(void); /* app/app.h */
 #define EXT_R2 0x0800u
 
 static SDL_GameController *s_pad;
+static SDL_JoystickID s_pad_id = -1;
 static int s_sticks; /* how many the handheld has */
 static u32 s_prev, s_frame, s_own; /* s_own: of the last look, before a menu made LB and LT one */
 static u32 s_latch_sdl, s_latch_trig; /* pressed since last poll, captured even if released before poll */
+static int s_trig_down[2];
 static int s_watch_on;
 unsigned kes_pad_frame(void) { return s_frame; }
 unsigned kes_pad_pressed(unsigned pressed) { return s_own & (EXT_L2 | EXT_R2) ? s_own : pressed; }
@@ -36,11 +38,11 @@ static int s_signals;
  * frames (and cross-thread GL pumps on KMSDRM/Wayland) are never dropped. Analog triggers use rising-edge hysteresis
  * so axis jitter while held does not re-fire pressed every frame. */
 static int pad_watch(void *user, SDL_Event *ev) {
-    static int s_trig_down[2];
     (void)user;
-    if (ev->type == SDL_CONTROLLERBUTTONDOWN && ev->cbutton.button < 31)
+    const SDL_JoystickID cur = __atomic_load_n(&s_pad_id, __ATOMIC_RELAXED);
+    if (ev->type == SDL_CONTROLLERBUTTONDOWN && ev->cbutton.button < 31 && (cur < 0 || ev->cbutton.which == cur))
         __atomic_fetch_or(&s_latch_sdl, 1u << ev->cbutton.button, __ATOMIC_RELAXED);
-    else if (ev->type == SDL_CONTROLLERAXISMOTION) {
+    else if (ev->type == SDL_CONTROLLERAXISMOTION && (cur < 0 || ev->caxis.which == cur)) {
         int idx = ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : -1;
         if (idx >= 0) {
             if (ev->caxis.value > 8000 && !s_trig_down[idx]) {
@@ -73,6 +75,8 @@ static void pad_open(void) {
     for (int i = 0; i < SDL_NumJoysticks() && !s_pad; i++)
         if (SDL_IsGameController(i)) s_pad = SDL_GameControllerOpen(i);
     if (!s_pad) return;
+    __atomic_store_n(&s_pad_id, SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(s_pad)), __ATOMIC_RELAXED);
+    s_trig_down[0] = s_trig_down[1] = 0;
     s_sticks = SDL_GameControllerGetBindForAxis(s_pad, SDL_CONTROLLER_AXIS_LEFTX).bindType == SDL_CONTROLLER_BINDTYPE_NONE    ? 0
                : SDL_GameControllerGetBindForAxis(s_pad, SDL_CONTROLLER_AXIS_RIGHTX).bindType == SDL_CONTROLLER_BINDTYPE_NONE ? 1
                                                                                                                               : 2;
@@ -153,7 +157,11 @@ void osk_input_poll(OskInput *out) {
     if (s_quit) sceKernelExitProcess(0);
     u32 latched_osk = 0;
     kes_sdl_lock();
-    if (s_pad && !SDL_GameControllerGetAttached(s_pad)) SDL_GameControllerClose(s_pad), s_pad = NULL;
+    if (s_pad && !SDL_GameControllerGetAttached(s_pad)) {
+        SDL_GameControllerClose(s_pad), s_pad = NULL;
+        __atomic_store_n(&s_pad_id, -1, __ATOMIC_RELAXED);
+        s_trig_down[0] = s_trig_down[1] = 0;
+    }
     if (!s_pad) pad_open();
     if (s_pad) {
         SDL_GameControllerUpdate();
