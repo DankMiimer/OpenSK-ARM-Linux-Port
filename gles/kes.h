@@ -20,6 +20,8 @@ void kes_gl_close(void);
 void kes_gl_size(int *w, int *h);
 int kes_gl_hz(void); /* refreshes a second, 0: unknown */
 void kes_gl_swap(void);
+void kes_sdl_lock(void);
+void kes_sdl_unlock(void);
 int kes_gl_on_screen(void);
 const char *kes_detail(void);
 const char *kes_room(void);

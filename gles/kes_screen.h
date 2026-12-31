@@ -50,7 +50,10 @@ void kes_ui_item(float pos[3], float *size, int magic); /* where its item is sho
 int kes_over_menu(void); /* whether a menu is open under the messages */
 void kes_notice(float right); /* one of them reaches so far over it */
 float kes_ui_book(void); /* how much larger the open book is */
+void kes_hud_begin(void); /* clears per-frame HUD band boxes */
 void kes_prompt(const float *first, size_t stride, unsigned n); /* what stands under the crosshair (x, y, w, h each): stays together there */
+void kes_subtitle(const float *first, size_t stride, unsigned n); /* subtitle lines stay together at the bottom */
+void kes_top(const float *first, size_t stride, unsigned n); /* top-corner messages stay together at the top */
 void kes_place(float *xy, size_t stride, int fixed); /* moves a quad's four corners (x, y, u, v); fixed: it is the local map */
 /* water (kes_water.inc.h) */
 #define KES_RING 255 /* OskGfxDecal.quarter: no mark but a ring that spreads on water (kes_rings.inc.h) */

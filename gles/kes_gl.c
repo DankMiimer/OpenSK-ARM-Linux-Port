@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,6 +170,10 @@ void kes_gl_wait(int on) {
     if (s_window) SDL_GL_SetSwapInterval(on);
     else if (s_interval) s_interval(s_dpy, on);
 }
+static pthread_mutex_t s_sdl_mu = PTHREAD_MUTEX_INITIALIZER;
+void kes_sdl_lock(void) { pthread_mutex_lock(&s_sdl_mu); }
+void kes_sdl_unlock(void) { pthread_mutex_unlock(&s_sdl_mu); }
+
 void kes_gl_swap(void) {
     if (!s_window) {
         if (s_screen) s_swap(s_dpy, s_surf);
@@ -176,7 +181,9 @@ void kes_gl_swap(void) {
         return;
     }
     SDL_GL_SwapWindow(s_window);
+    kes_sdl_lock();
     SDL_PumpEvents(); /* a compositor wants answers; the buttons are read elsewhere */
     if (SDL_HasEvent(SDL_QUIT)) raise(SIGTERM);
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    kes_sdl_unlock();
 }

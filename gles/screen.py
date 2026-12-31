@@ -20,6 +20,30 @@ FILES = {
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
     "app/app.c": [
+        # cart ride: clamp head yaw/pitch so the player cannot turn 360 degrees while seated in the cart
+        ("    if (QG.ride_look[1] > 1.2f) QG.ride_look[1] = 1.2f;\n    if (QG.ride_look[1] < -1.2f) QG.ride_look[1] = -1.2f;\n",
+         "    if (QG.ride_look[0] > 1.35f) QG.ride_look[0] = 1.35f;\n    if (QG.ride_look[0] < -1.35f) QG.ride_look[0] = -1.35f;\n"
+         "    if (QG.ride_look[1] > 0.95f) QG.ride_look[1] = 0.95f;\n    if (QG.ride_look[1] < -0.85f) QG.ride_look[1] = -0.85f;\n", 1),
+        # hands-bound intro (Helgen Tower door behind Ralof/Ulfric): swing doors cannot be opened/closed while Activate is disabled
+        ("static void door_find_target(const OskFrameView *v) {\n",
+         "static int activation_off(void);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
+        ("        if (sw) {\n            if (swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n",
+         "        if (sw) {\n            if (!activation_off() && swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n", 1),
+        ("    if (sw && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n",
+         "    if (sw && !activation_off() && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n", 1),
+        ("    if ((QG.controls & OSK_QCTL_ACTIVATE) && !osk_dialogue_active() && (!DR.target || (QG.controls & OSK_QCTL_MOVEMENT)))\n",
+         "    if ((QG.controls & OSK_QCTL_ACTIVATE) && !osk_dialogue_active() && (!DR.target || DR.swing || (QG.controls & OSK_QCTL_MOVEMENT)))\n", 1),
+        # tighter interaction hitboxes: exact collision hit wins for items/containers, tighter sphere fallback for open/load doors
+        ("        if (t < 0.f || t >= best || t - c[3] > wall || perp2 > 0.36f * c[3] * c[3]) continue;\n",
+         "        if (t < 0.f || t >= best || t - c[3] > wall || perp2 > 0.20f * c[3] * c[3]) continue;\n", 1),
+        ("    f32 rad = ref->sphere[3] < 192.f ? ref->sphere[3] : 192.f;\n    if (got && hit.distance < t - rad) return;\n",
+         "    f32 rad = ref->sphere[3] < 40.f ? ref->sphere[3] : 40.f;\n    if (got && hit.distance < t - rad) return;\n", 1),
+        ("    f32 occluder = osk_collision_raycast(A.col, eye, fwd, reach + 64.f, &hit) ? hit.distance : 1e9f;\n    osk_witems_pick(eye, fwd, reach, occluder, &IT.target);\n",
+         "    const int got_hit = osk_collision_raycast(A.col, eye, fwd, reach + 64.f, &hit);\n"
+         "    f32 occluder = got_hit ? hit.distance : 1e9f;\n"
+         "    void kes_witems_hit(u32 ref);\n"
+         "    kes_witems_hit(got_hit && hit.distance <= reach ? hit_ref(&hit, NULL) : 0u);\n"
+         "    osk_witems_pick(eye, fwd, reach, occluder, &IT.target);\n", 1),
         # what hangs on hinges is solid, and swings (kes_hang.inc.h)
         ("static void phys_frame(f32 dt) {\n", "#include \"kes_hang.h\"\nstatic void phys_frame(f32 dt) {\n", 1),
         ("    app_phys_frame(A.col, paused ? 0.f : dt, A.player.pos);\n",
@@ -799,7 +823,25 @@ static void bark_done(void) {
         ('"btn_PS3_LB"', 'KES_PICS(kes_find, "LT", "LB")', 1), ('"btn_PS3_RB"', 'KES_PICS(kes_find, "RT", "RB")', 1),
         ('"btn_PS3_X"', 'KES_PIC(kes_find, "X")', 1), ('"btn_PS3_B"', 'KES_PIC(kes_find, "B")', 1),
     ],
+    "inventory/world_items.c": [
+        # prefer the exact collision mesh under the crosshair and tighten oversized fallback spheres / wall bleed-through
+        ("int osk_witems_pick(const f32 eye[3], const f32 dir[3], f32 reach, f32 occluder, OskWorldItemTarget *out) {\n",
+         "static u32 s_kes_hit_ref;\nvoid kes_witems_hit(u32 ref) { s_kes_hit_ref = ref; }\n"
+         "int osk_witems_pick(const f32 eye[3], const f32 dir[3], f32 reach, f32 occluder, OskWorldItemTarget *out) {\n", 1),
+        ("        f32 r = e->sphere[3];\n        if (r < 14.f) r = 14.f;\n        if (r > 64.f) r = 64.f;\n",
+         "        const int exact = s_kes_hit_ref && e->ref == s_kes_hit_ref;\n"
+         "        f32 r = e->sphere[3];\n        if (r < 10.f) r = 10.f;\n        if (r > (exact ? 64.f : 36.f)) r = exact ? 64.f : 36.f;\n", 1),
+        ("        f32 slack = r * 1.5f > 40.f ? r * 1.5f : 40.f;\n",
+         "        f32 slack = exact ? (r * 1.5f > 40.f ? r * 1.5f : 40.f) : (r < 24.f ? r : 24.f);\n", 1),
+        ("        f32 score = t + miss * 24.f; /* prefer what the crosshair is on */\n",
+         "        f32 score = exact ? t - 200.f : t + miss * 24.f; /* exact mesh hit wins, else nearest to crosshair */\n", 1),
+    ],
     "hud/hud_art.c": [
+        # reset per-frame HUD band boxes and keep multi-line subtitles / top messages together (never split across y=400 / y=150)
+        ("void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 bar_alpha[3]) {\n",
+         "void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 bar_alpha[3]) {\n    kes_hud_begin();\n", 1),
+        ("    grow(o, i0, cx, bottom, k);\n    return (int)n;\n",
+         "    grow(o, i0, cx, bottom, k);\n    kes_subtitle(&o->quads[i0].x, sizeof o->quads[0], o->quad_count - i0);\n    return (int)n;\n", 1),
         # not over a conversation, whose way out is written where the arrows are counted
         ("        const char *an = in->ammo_shown && in->ammo_name ? in->ammo_name : NULL;\n",
          "        extern int osk_dialogue_active(void);\n        const char *an = in->ammo_shown && in->ammo_name && !osk_dialogue_active() ? in->ammo_name : NULL;\n", 1),
@@ -816,6 +858,7 @@ static void bark_done(void) {
          "/* top-left messages, grown from the corner they are locked to */\n", 1),
         ("    if (a) grow(o, i0, a->x, a->y, s_hud_scale);\n", # over a menu: smaller, above its list
          "    const f32 k = kes_over_menu() ? fmaxf(1.f, 0.7f * s_hud_scale) : s_hud_scale;\n    if (a) grow(o, i0, a->x, kes_over_menu() ? a->y : kes_under(a->y, k), k);\n"
+         "    if (!kes_over_menu()) kes_top(&o->quads[i0].x, sizeof o->quads[0], o->quad_count - i0);\n"
          "    for (u32 i = i0; i < o->quad_count && kes_over_menu(); i++) o->quads[i].y -= 0.5f * (kes_ui_height() - 544.f), kes_notice(o->quads[i].x + o->quads[i].w);\n", 1),
         ("grow(o, g0, la->x + la->aux[0], la->y, hs);", "grow(o, g0, la->x + la->aux[0], kes_under(la->y, hs), hs);", 1),
         ("me->x, me->y + me->h, ms);\n", "me->x, me->y + me->h, ms), kes_higher(o, g0, me->y + me->h, hs / ms);\n", 1),

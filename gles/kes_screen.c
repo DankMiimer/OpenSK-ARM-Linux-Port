@@ -398,9 +398,10 @@ float kes_ui_over(void) {
     return over > 1.f ? over : 1.f;
 }
 
-static float s_prompt[4]; /* x0, y0, x1, y1; as large as it is now, its last lines reach where the things below begin */
-void kes_prompt(const float *first, size_t stride, unsigned n) {
-    float r[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+static float s_prompt[4] = {1e9f, 1e9f, -1e9f, -1e9f}; /* x0, y0, x1, y1: middle band */
+static float s_sub[4]    = {1e9f, 1e9f, -1e9f, -1e9f}; /* bottom band (multi-line subtitles must not split across y=400) */
+static float s_top[4]    = {1e9f, 1e9f, -1e9f, -1e9f}; /* top band (multi-line top messages must not split across y=150) */
+static void box_add(float r[4], const float *first, size_t stride, unsigned n) {
     for (unsigned i = 0; i < n; i++) {
         const float *q = (const float *)((const char *)first + i * stride);
         if (q[0] < r[0]) r[0] = q[0];
@@ -408,8 +409,23 @@ void kes_prompt(const float *first, size_t stride, unsigned n) {
         if (q[0] + q[2] > r[2]) r[2] = q[0] + q[2];
         if (q[1] + q[3] > r[3]) r[3] = q[1] + q[3];
     }
-    memcpy(s_prompt, r, sizeof r);
 }
+static int in_box(const float r[4], float x0, float y0, float x1, float y1) {
+    return r[2] > r[0] && x0 > r[0] - 1.f && y0 > r[1] - 1.f && x1 < r[2] + 1.f && y1 < r[3] + 1.f;
+}
+void kes_hud_begin(void) {
+    static const float empty[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    memcpy(s_prompt, empty, sizeof empty);
+    memcpy(s_sub, empty, sizeof empty);
+    memcpy(s_top, empty, sizeof empty);
+}
+void kes_prompt(const float *first, size_t stride, unsigned n) {
+    static const float empty[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    memcpy(s_prompt, empty, sizeof empty);
+    box_add(s_prompt, first, stride, n);
+}
+void kes_subtitle(const float *first, size_t stride, unsigned n) { box_add(s_sub, first, stride, n); }
+void kes_top(const float *first, size_t stride, unsigned n) { box_add(s_top, first, stride, n); }
 
 /* In a menu everything stays together in the middle, and what is wide and reaches the sheet's upper or lower edge (shades), or goes
  * from one to the other (panels, their lines), goes on to the screen's. In play there are only the few things of the HUD: those above
@@ -448,8 +464,10 @@ void kes_place(float *xy, size_t stride, int fixed) {
     const float middle = 0.5f * (y0 + y1);
     const int wide = (x1 - x0 > 200.f || (y0 < 4.f && y1 > 540.f)), menu = z > 1.f || osk_ui_active() || osk_app_race_menu_open();
     if (!menu && !(wide && y1 - y0 > 400.f)) {
-        const int prompt = x0 > s_prompt[0] - 1.f && y0 > s_prompt[1] - 1.f && x1 < s_prompt[2] + 1.f && y1 < s_prompt[3] + 1.f;
-        if (!prompt) move = middle < 150.f ? 0.f : middle > 400.f ? extra : move;
+        if (in_box(s_prompt, x0, y0, x1, y1)) move = 0.5f * extra;
+        else if (in_box(s_sub, x0, y0, x1, y1)) move = extra;
+        else if (in_box(s_top, x0, y0, x1, y1)) move = 0.f;
+        else move = middle < 150.f ? 0.f : middle > 400.f ? extra : move;
     }
     for (int i = 0; i < 4; i++) {
         float *y = &V(i)[1];

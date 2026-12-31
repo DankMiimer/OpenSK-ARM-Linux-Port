@@ -24,11 +24,28 @@ int osk_app_race_menu_open(void); /* app/app.h */
 static SDL_GameController *s_pad;
 static int s_sticks; /* how many the handheld has */
 static u32 s_prev, s_frame, s_own; /* s_own: of the last look, before a menu made LB and LT one */
+static u32 s_latch_sdl, s_latch_trig; /* pressed since last poll, captured even if released before poll */
+static int s_watch_on;
 unsigned kes_pad_frame(void) { return s_frame; }
 unsigned kes_pad_pressed(unsigned pressed) { return s_own & (EXT_L2 | EXT_R2) ? s_own : pressed; }
 static f32 s_deadzone = 0.2f;
 static volatile sig_atomic_t s_quit;
 static int s_signals;
+
+/* Capture button/trigger presses inside SDL_PumpEvents() before kes_gl_swap() flushes events, so short taps between
+ * frames (and cross-thread GL pumps on KMSDRM/Wayland) are never dropped. */
+static int pad_watch(void *user, SDL_Event *ev) {
+    (void)user;
+    if (ev->type == SDL_CONTROLLERBUTTONDOWN && ev->cbutton.button < 31)
+        __atomic_fetch_or(&s_latch_sdl, 1u << ev->cbutton.button, __ATOMIC_RELAXED);
+    else if (ev->type == SDL_CONTROLLERAXISMOTION) {
+        if (ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT && ev->caxis.value > 8000)
+            __atomic_fetch_or(&s_latch_trig, OSK_BTN_L, __ATOMIC_RELAXED);
+        else if (ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && ev->caxis.value > 8000)
+            __atomic_fetch_or(&s_latch_trig, OSK_BTN_R, __ATOMIC_RELAXED);
+    }
+    return 1;
+}
 
 /* SDL turns the signals that end a program into an event; here they end it, at the next look at the buttons */
 static void on_quit(int sig) { if (s_quit++) _exit(128 + sig); }
@@ -45,6 +62,7 @@ static void pad_open(void) {
         SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0) { fprintf(stderr, "kes: no controllers: %s\n", SDL_GetError()); return; }
     }
+    if (!s_watch_on) SDL_AddEventWatch(pad_watch, NULL), s_watch_on = 1;
     for (int i = 0; i < SDL_NumJoysticks() && !s_pad; i++)
         if (SDL_IsGameController(i)) s_pad = SDL_GameControllerOpen(i);
     if (!s_pad) return;
@@ -126,34 +144,50 @@ void osk_input_poll(OskInput *out) {
     s_frame++;
     if (!s_signals) s_signals = 1, signal(SIGTERM, on_quit), signal(SIGINT, on_quit);
     if (s_quit) sceKernelExitProcess(0);
+    u32 latched_osk = 0;
+    kes_sdl_lock();
     if (s_pad && !SDL_GameControllerGetAttached(s_pad)) SDL_GameControllerClose(s_pad), s_pad = NULL;
     if (!s_pad) pad_open();
     if (s_pad) {
         SDL_GameControllerUpdate();
-        for (u32 i = 0; i < sizeof k / sizeof *k; i++)
-            if (SDL_GameControllerGetButton(s_pad, swap && k[i].sdl < 4 ? k[i].sdl ^ 1 : k[i].sdl)) out->buttons |= k[i].osk;
+        const u32 lsdl = __atomic_exchange_n(&s_latch_sdl, 0u, __ATOMIC_ACQ_REL);
+        const u32 ltrig = __atomic_exchange_n(&s_latch_trig, 0u, __ATOMIC_ACQ_REL);
+        for (u32 i = 0; i < sizeof k / sizeof *k; i++) {
+            const u8 sb = swap && k[i].sdl < 4 ? k[i].sdl ^ 1 : k[i].sdl;
+            if (SDL_GameControllerGetButton(s_pad, sb)) out->buttons |= k[i].osk;
+            if (lsdl & (1u << sb)) latched_osk |= k[i].osk;
+        }
         if (SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) out->buttons |= OSK_BTN_L;
         if (SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) out->buttons |= OSK_BTN_R;
+        latched_osk |= ltrig;
+        out->buttons |= latched_osk;
         out->lx = axis(SDL_CONTROLLER_AXIS_LEFTX), out->ly = -axis(SDL_CONTROLLER_AXIS_LEFTY);
         out->rx = axis(SDL_CONTROLLER_AXIS_RIGHTX), out->ry = -axis(SDL_CONTROLLER_AXIS_RIGHTY);
         guide = SDL_GameControllerGetButton(s_pad, SDL_CONTROLLER_BUTTON_GUIDE);
         theirs = (guide ? ~0u : theirs) & out->buttons & (OSK_BTN_SELECT | OSK_BTN_START); /* until let go: no journal on the way out */
         out->buttons &= ~theirs;
+        latched_osk &= ~theirs;
     }
+    kes_sdl_unlock();
     const int keys = keys_file(out);
+    if (keys) latched_osk = 0;
     static u32 before;
-    s_own = out->buttons & ~before, before = out->buttons;
+    s_own = (out->buttons & ~before) | (out->buttons & latched_osk), before = out->buttons;
     /* Menus know one pair of shoulder buttons, and their hints name now the upper and now the lower one: there both are it. */
     static int s_menu;
     const int menu = osk_ui_active() || osk_app_race_menu_open();
     if (menu) {
         if (out->buttons & EXT_L2) out->buttons |= OSK_BTN_L;
         if (out->buttons & EXT_R2) out->buttons |= OSK_BTN_R;
+        if (latched_osk & EXT_L2) latched_osk |= OSK_BTN_L;
+        if (latched_osk & EXT_R2) latched_osk |= OSK_BTN_R;
         out->buttons &= ~(EXT_L2 | EXT_R2);
+        latched_osk &= ~(EXT_L2 | EXT_R2);
     } else if (s_pad && s_sticks < 2 && !keys) sticks_missing(out, guide);
-    if (menu != s_menu) s_menu = menu, s_prev |= out->buttons & (OSK_BTN_L | OSK_BTN_R); /* held since before is no press */
+    if (menu != s_menu) s_menu = menu, s_prev |= out->buttons & (OSK_BTN_L | OSK_BTN_R), latched_osk &= ~(OSK_BTN_L | OSK_BTN_R); /* held since before is no press */
     osk_input_apply_deadzone(&out->lx, &out->ly, s_deadzone);
     osk_input_apply_deadzone(&out->rx, &out->ry, s_deadzone);
+    s_prev &= ~latched_osk; /* a fresh press between frames always counts as pressed even on a fast double-tap */
     out->pressed = out->buttons & ~s_prev;
     s_prev = out->buttons;
 }
