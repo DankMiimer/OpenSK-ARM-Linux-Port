@@ -130,7 +130,17 @@ static void kes_air_clip(const BRig *r, const OskAnimClip *ahead, int right, int
     if (r->tail0 >= 0) osk_tails_sample(ahead, osk_anim_time(ahead, t, loop), B.t_idle, out);
 }
 static void kes_turn_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a);
-static void kes_air_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a, OskAnimPose *b, OskAnimPose *tmp) {
+static void kes_air_blend(const BRig *r, int armed, OskAnimPose *to, const OskAnimPose *src, f32 w, OskAnimPose *save) {
+    const u32 n = r->skel.bone_count;
+    if (r == &B.r3 && armed && B.stance != OSK_STANCE_FISTS) {
+        *save = *to;
+        osk_anim_blend(to, to, src, w, n);
+        blend_masked(to, save, 0.82f, r->arms, n); /* keep weapon/shield/bow stance on arms while legs & torso jump/land */
+    } else {
+        osk_anim_blend(to, to, src, w, n);
+    }
+}
+static void kes_air_pose(const BRig *r, int armed, OskAnimPose *to, OskAnimPose *a, OskAnimPose *b, OskAnimPose *tmp) {
     const u32 n = r->skel.bone_count;
     kes_turn_pose(r, to, a);
     if (B.air_w > 0.f && (r->have[CL_JUMP] || r->have[CL_FALL])) {
@@ -145,11 +155,11 @@ static void kes_air_pose(const BRig *r, OskAnimPose *to, OskAnimPose *a, OskAnim
             kes_air_clip(r, &r->clip[CL_FALL], KA_FALL_R, KA_FALL_L, B.t_air > 900.f ? B.t_air - 1e3f : B.t_air - at, 1, b, tmp);
             if (w < 1.f) osk_anim_blend(a, a, b, w, n);
         }
-        osk_anim_blend(to, to, w < 1.f ? a : b, B.air_w, n);
+        kes_air_blend(r, armed, to, w < 1.f ? a : b, B.air_w, tmp);
     }
     if (B.land_w > 0.f && r->have[CL_LAND]) {
         kes_air_clip(r, &r->clip[CL_LAND], KA_LAND_R, KA_LAND_L, B.t_land, 0, a, tmp);
-        osk_anim_blend(to, to, a, B.land_w, n);
+        kes_air_blend(r, armed, to, a, B.land_w, tmp);
     }
 }
 

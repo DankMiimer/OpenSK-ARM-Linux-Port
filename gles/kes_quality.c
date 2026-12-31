@@ -124,6 +124,7 @@ void kes_quality(OskQuality *q) {
         to(&q->actor_far_cull_px, 30.f), to(&q->actor_spawn_radius, 5000.f);
         to(&q->mesh_lod_px, 8.f), to(&q->nm_lod_px, 120.f);
         to(&q->gov_budget_ms, 12.f), to(&q->gov_auto_ms, 17.f); /* it leaves out more even where there is time: for more pictures */
+        if (kes_level() < 4) q->shadows_live = 0;
         if (s_k > 0.75f) q->point_lights_max = 1;
         to(&q->ptc_radius, 2200.f), to(&q->ptc_px, 5000.f), to(&q->ptc_px_max, 25000.f), to(&q->ptc_birth, 0.5f);
         return;

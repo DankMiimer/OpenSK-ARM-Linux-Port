@@ -22,7 +22,7 @@ FILES = {
         ("        q->mesh_lod_px = 2.0f;", "        q->mesh_lod_px = 1.4f;", 1),
         ("        q->nm_lod_px = 336.f;", "        q->nm_lod_px = 20.f;", 1), # crisp outdoor normal maps far out on rocks & house details
         ("        q->gov_budget_ms = 14.8f;", "        q->gov_budget_ms = 22.0f;", 1), # 40 FPS handheld headroom (avoid early clutter culling)
-        ("        q->gov_auto_ms = 25.f;", "        q->gov_auto_ms = 34.f;", 1),
+        ("        q->gov_auto_ms = 25.f;", "        q->gov_auto_ms = 34.f;\n        q->shadows_live = 1;", 1),
         ("        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n",
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
@@ -428,12 +428,19 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
     "gfx/gfx_governor.h": [ # protect ground clutter & plants from governor pop-in out to ~37m
         ("#define OSK_GOV_NEAR_UNITS 1600.0f", "#define OSK_GOV_NEAR_UNITS 2600.0f", 1),
     ],
-    "gfx/vita/gfx_shadow.c": [ # people's shadows: with every picture, all of them, on a map as fine as the device can (kes_shadow_*)
+    "gfx/vita/gfx_shadow.c": [ # people's & dragons' shadows: live every frame across 9 atlas slots (fits in depth_mem at 512/1024/2048)
         ("#define SH_MAX_CASTERS 2560u", "#define SH_MAX_CASTERS 4096u", 1),
+        ("#define SH_ATLAS_N     2u ", "#define SH_ATLAS_N     3u ", 1),
         ("#define SH_ST_MAX      2560u", "#define SH_ST_MAX      4096u", 1),
+        ("#define SH_LIVE_BLURS  6u ", "#define SH_LIVE_BLURS  12u", 1),
+        ("#define SH_LIVE_BUSY   12.0f", "#define SH_LIVE_BUSY   24.0f", 1),
+        ("#define SH_LIVE_FREE   4.0f ", "#define SH_LIVE_FREE   12.0f", 1),
         ("#define SH_ST_AT_MAX   700u ", "#define SH_ST_AT_MAX   1400u ", 1),
         ("S.quality == 1u ? 512u : 1024u;", "S.quality == 1u ? 512u : kes_shadow_res();", 1),
+        ("S.rt_tile = ok ? make_rt(S.tile, 8) : NULL;", "S.rt_tile = ok ? make_rt(S.tile, 16) : NULL;", 1),
         ("#define SH_LIT_A_FRAME 1u ", "#define SH_LIT_A_FRAME 2u ", 1),
+        ("s_cast[total++] = (ShCaster){i, (large ? -1000.0f : 0.0f) + dcam + (sd->index_count < 450u ? 250.0f : 0.0f), dcam, 2};",
+         "s_cast[total++] = (ShCaster){i, (large ? -4000.0f : 0.0f) + dcam + (sd->index_count < 450u ? 250.0f : 0.0f), dcam, 2};", 1),
         ("mv_gap = mover_quality() >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 3u : kes_shadow_gap();", 2),
         ("(mover_quality() >= 3u ? 3u : mv_gap)", "mv_gap", 1),
         ("(all_now || mover_quality() >= 3u) ? SH_SLOTS : 2u;", "SH_SLOTS;", 1),
@@ -480,7 +487,8 @@ static const ShPiece *s_piece; /* the next lit_scene: only this */
         # who is ten metres away or more: with every third picture
         ("            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", "            if (!all_now && rank[t] > 700.0f && S.mv_age[t] < 2u) continue;\n            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", 1),
         ("        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, e);\n        if (!mask) continue;\n",
-         "        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, e);\n        if (!mask) continue;\n"
+         "        const f32 te = e * (s_cast[i].bucket == 2 ? 1.3f : 1.0f);\n"
+         "        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], te, te);\n        if (!mask) continue;\n"
          "        piece_add(mask, dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, s_cast[i].bucket == 2);\n", 1),
         ("        sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_OUTSIDE, sx, sy, sx + ss - 1u, sy + ss - 1u);\n",
          """        const ShPiece both = S.mv_both[k] = piece_of_both(S.mv_now[t], S.mv_was[b][t]);
@@ -649,7 +657,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         sample_into(r, CL_LAND, B.t_land, 0, B.pb);
         osk_anim_blend(B.pa, B.pa, B.pb, B.land_w, n);
     }
-""", "    kes_air_pose(r, B.pa, B.pb, B.pc, B.pd);\n", 1),
+""", "    kes_air_pose(r, armed, B.pa, B.pb, B.pc, B.pd);\n", 1),
         ("""    if (f->grounded) {
         if (!B.was_grounded && B.air_grace > 0.12f) B.t_land = 0.f, B.land_w = 1.f;
         B.air_grace = 0.f;
@@ -1422,6 +1430,63 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "                }\n"
          "                osk_anim_blend(b->pa, b->pa, b->pb, a->d_clip_w > 1.f ? 1.f : a->d_clip_w, S->skel.bone_count);\n"
          "            }\n", 1),
+        # overall Skyrim animation parity & live overhead dragon shadows:
+        # 1) align human NPC walk<->run foot-plant phase (+0.20f, matching player_body.c) so jogging/blending NPCs never shuffle out-of-phase
+        # 2) keep drawn weapon stance on arms when armed human NPCs turn in place (instead of dropping arms to unarmed mt_turn sides)
+        # 3) extend NPC animation full-rate LOD distances so courtyard/street NPCs animate smoothly at full framerate
+        # 4) extend overhead dragon shadow_near reach (4800u), box margin (+750u), and pose offscreen shadow dragons every frame
+        ("                } else if (full_walk) {\n"
+         "                    osk_anim_pose_bind(&S->skel, b->pa);\n"
+         "                    pose_sample(a, S, wk, a->phase * wk->duration, b->pa);\n",
+         "                } else if (full_walk) {\n"
+         "                    const f32 wph = ((S->set_flags & OSK_ASET_HUMAN) && !aside && S->have[CLIP_RUN]) ? fmodf(a->phase + 0.20f, 1.f) : a->phase;\n"
+         "                    osk_anim_pose_bind(&S->skel, b->pa);\n"
+         "                    pose_sample(a, S, wk, wph * wk->duration, b->pa);\n", 1),
+        ("                    if (a->turn_w > 0.f) {\n"
+         "                        int left = a->turn_dir < 0.f;\n"
+         "                        const OskAnimClip *tc = (left ? S->have[CLIP_TURN_L] : !S->have[CLIP_TURN_R]) ? &S->clip[CLIP_TURN_L] : &S->clip[CLIP_TURN_R];\n"
+         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                        pose_sample(a, S, tc, a->t_turn, b->pb);\n"
+         "                        osk_anim_blend(b->pa, b->pa, b->pb, a->turn_w, S->skel.bone_count);\n"
+         "                    }\n"
+         "                    if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n"
+         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                        pose_sample(a, S, wk, a->phase * wk->duration, b->pb);\n",
+         "                    if (a->turn_w > 0.f) {\n"
+         "                        int left = a->turn_dir < 0.f;\n"
+         "                        const OskAnimClip *tc = (left ? S->have[CLIP_TURN_L] : !S->have[CLIP_TURN_R]) ? &S->clip[CLIP_TURN_L] : &S->clip[CLIP_TURN_R];\n"
+         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                        pose_sample(a, S, tc, a->t_turn, b->pb);\n"
+         "                        if (armed && a->arm_out && (S->set_flags & OSK_ASET_HUMAN))\n"
+         "                            for (u32 bi = 0; bi < S->skel.bone_count && bi < MAX_BONES; bi++)\n"
+         "                                if (S->arm_bone[bi])\n"
+         "                                    b->pb->qx[bi] = b->pa->qx[bi], b->pb->qy[bi] = b->pa->qy[bi], b->pb->qz[bi] = b->pa->qz[bi], b->pb->qw[bi] = b->pa->qw[bi];\n"
+         "                        osk_anim_blend(b->pa, b->pa, b->pb, a->turn_w, S->skel.bone_count);\n"
+         "                    }\n"
+         "                    if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n"
+         "                        const f32 wph = ((S->set_flags & OSK_ASET_HUMAN) && !aside && S->have[CLIP_RUN]) ? fmodf(a->phase + 0.20f, 1.f) : a->phase;\n"
+         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                        pose_sample(a, S, wk, wph * wk->duration, b->pb);\n", 1),
+        ("    cfg->lod_dist[0] = 1024.f;\n    cfg->lod_dist[1] = 2048.f;\n    cfg->lod_dist[2] = 4096.f;\n",
+         "    cfg->lod_dist[0] = 2200.f;\n    cfg->lod_dist[1] = 4000.f;\n    cfg->lod_dist[2] = 6400.f;\n", 1),
+        ("        a->shadow_near = (u8)(!v->interior && !rag_unseen(a) && v->sun_dir[2] > 0.05f && a->dist < 1800.f &&\n",
+         "        a->shadow_near = (u8)(!v->interior && !rag_unseen(a) && v->sun_dir[2] > 0.05f &&\n"
+         "                              a->dist < ((G.sets[a->set].set_flags & OSK_ASET_DRAGON) ? 4800.f : 1800.f) &&\n", 1),
+        ("            /* Offscreen shadow-only actors animate staggered at ~7.5 Hz (matching 10 Hz mover shadow cadence). */\n"
+         "            if (((G.frame + i) & 7u) == 0) {\n",
+         "            /* Offscreen shadow-only actors: pose dragons every frame for smooth overhead wing shadows; stagger others. */\n"
+         "            if ((G.sets[a->set].set_flags & OSK_ASET_DRAGON) || ((G.frame + i) & 7u) == 0) {\n", 1),
+        ("        const f32 dx = a->pos[0] - cen[0], dy = a->pos[1] - cen[1], dz = a->pos[2] - cen[2];\n"
+         "        const f32 lx = R[0] * dx + R[1] * dy + R[2] * dz;\n"
+         "        if (fabsf(lx) > lim) continue;\n"
+         "        const f32 ly = U[0] * dx + U[1] * dy + U[2] * dz;\n"
+         "        if (fabsf(ly) > lim) continue;\n",
+         "        const f32 alim = (G.sets[a->set].set_flags & OSK_ASET_DRAGON) ? radius + 750.f : lim;\n"
+         "        const f32 dx = a->pos[0] - cen[0], dy = a->pos[1] - cen[1], dz = a->pos[2] - cen[2];\n"
+         "        const f32 lx = R[0] * dx + R[1] * dy + R[2] * dz;\n"
+         "        if (fabsf(lx) > alim) continue;\n"
+         "        const f32 ly = U[0] * dx + U[1] * dy + U[2] * dz;\n"
+         "        if (fabsf(ly) > alim) continue;\n", 1),
         (END, '#include "kes_actor.inc.h"\n', 1),
     ],
     # what scripts dress people in, and mannequins (kes_outfit.inc.h)
