@@ -14,9 +14,15 @@ FILES = {
         ("        q->pacing = OSK_QUALITY_PACING_VBLANK;\n        q->vblank_interval = 1;\n        q->frame_budget_ms = 16.7f;\n        q->frame_dt = 1.f / 60.f;\n", # KES_FPS
          "        q->pacing = kes_fps_own() < 60 ? OSK_QUALITY_PACING_40 : OSK_QUALITY_PACING_VBLANK;\n        q->vblank_interval = 1;\n"
          "        q->frame_budget_ms = 1000.f / (f32)kes_fps_own();\n        q->frame_dt = 1.f / (f32)kes_fps_own();\n", 1),
-        ("        q->grass_radius = 864.f;", "        q->grass_radius = 2600.f;\n        q->grass_far_density = 0.45f;", 1), # three times as far
-        ("    q->grass_full = 384.f;\n", "    q->grass_full = 1100.f;\n", 1),
-        ("        q->nm_lod_px = 336.f;", "        q->nm_lod_px = 48.f;", 1), # keep crisp normal maps on rocks & house details outdoors (matches interiors)
+        ("        q->grass_radius = 864.f;", "        q->grass_radius = 3600.f;\n        q->grass_far_density = 0.55f;", 1), # farther, denser grass carpet
+        ("        q->grass_max_tris = 60000;      /* Skyrim's own plants", "        q->grass_max_tris = 90000;      /* Skyrim's own plants", 1),
+        ("    q->grass_full = 384.f;\n", "    q->grass_full = 2000.f;\n", 1),
+        ("        q->fade_range_mult = 10.0f;", "        q->fade_range_mult = 14.0f;", 1),
+        ("        q->min_screen_px = 1.9f;", "        q->min_screen_px = 1.0f;", 1), # keep small rocks, shrubs, and ground clutter visible ~2x farther
+        ("        q->mesh_lod_px = 2.0f;", "        q->mesh_lod_px = 1.4f;", 1),
+        ("        q->nm_lod_px = 336.f;", "        q->nm_lod_px = 20.f;", 1), # crisp outdoor normal maps far out on rocks & house details
+        ("        q->gov_budget_ms = 14.8f;", "        q->gov_budget_ms = 22.0f;", 1), # 40 FPS handheld headroom (avoid early clutter culling)
+        ("        q->gov_auto_ms = 25.f;", "        q->gov_auto_ms = 34.f;", 1),
         ("        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n",
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
@@ -29,9 +35,9 @@ FILES = {
         ("const u32 sh_cap = (wsh & OSK_WORLD_SH_STATIC) ? 3072u : 512u;",
          "const u32 sh_cap = (wsh & OSK_WORLD_SH_STATIC) ? 6144u : 512u;", 1),
         ("static u32 tex_upgrades(void) { return A.quality.vblank_interval > 1u ? 8u : 4u; }",
-         "static u32 tex_upgrades(void) { return 8u; }", 1),
-        ("    rc.tex_dim_per_priority = 24.0f;\n    rc.tex_upgrade_priority = 3.5f;\n",
-         "    rc.tex_dim_per_priority = 48.0f;\n    rc.tex_upgrade_priority = 2.0f;\n", 1),
+         "static u32 tex_upgrades(void) { return 10u; }", 1),
+        ("    rc.tail_upgrade_priority = 0.50f;\n    rc.tex_dim_per_priority = 24.0f;\n    rc.tex_upgrade_priority = 3.5f;\n    rc.max_upgrades_in_flight = tex_upgrades();\n    rc.max_upgrades_idle = 16;\n",
+         "    rc.tail_upgrade_priority = 0.25f;\n    rc.tex_dim_per_priority = 96.0f;\n    rc.tex_upgrade_priority = 1.0f;\n    rc.max_upgrades_in_flight = tex_upgrades();\n    rc.max_upgrades_idle = 24;\n", 1),
         # cart ride: clamp head yaw/pitch so the player cannot turn 360 degrees while seated in the cart
         ("    if (QG.ride_look[1] > 1.2f) QG.ride_look[1] = 1.2f;\n    if (QG.ride_look[1] < -1.2f) QG.ride_look[1] = -1.2f;\n",
          "    if (QG.ride_look[0] > 1.35f) QG.ride_look[0] = 1.35f;\n    if (QG.ride_look[0] < -1.35f) QG.ride_look[0] = -1.35f;\n"
@@ -418,6 +424,9 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("    if (post || gfx_save_picture_wanted()) {\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n",
          "    if (post || gfx_save_picture_wanted()) {\n        kes_world_done();\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
         ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_done();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
+    ],
+    "gfx/gfx_governor.h": [ # protect ground clutter & plants from governor pop-in out to ~37m
+        ("#define OSK_GOV_NEAR_UNITS 1600.0f", "#define OSK_GOV_NEAR_UNITS 2600.0f", 1),
     ],
     "gfx/vita/gfx_shadow.c": [ # people's shadows: with every picture, all of them, on a map as fine as the device can (kes_shadow_*)
         ("#define SH_MAX_CASTERS 2560u", "#define SH_MAX_CASTERS 4096u", 1),
@@ -1146,6 +1155,46 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "                int need = marker || (!beast && kes_proc != OSK_PROC_SANDBOX && kes_proc != OSK_PROC_IDLE_MARKER);\n", 1),
         ("                f32 r = need && G.loc.cell && !marker ? 1e5f : a->home_radius + 128.f;\n", "                f32 r = need && G.loc.cell && !marker ? 1e5f : a->q_dir == 1 ? a->home_radius : a->home_radius + 128.f;\n", 1),
         ("static int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", "u32 kes_roams(u32 ref); /* kes_places.inc.h */\nstatic int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", 1),
+        # intro & combat dragon flight:
+        # 1) shout_flightinhale / shout_flightexhaleflame only animate 7-8 neck/head/jaw bones; seeding pb with the bind
+        #    pose froze all 76 wing/body/tail bones into T-pose for 4 seconds every time Alduin breathed fire in flight
+        # 2) keep wings actively flapping while climbing, banking, descending, or flying slow/medium, and blend smoothly
+        #    between hover (mtidle_hover) and forward wingbeats (mtfastforward_flap) instead of locking into stiff glide
+        ("    a->walk_w = approach(a->walk_w, v > 120.f ? 1.f : 0.f, dt * 2.f);\n"
+         "    if ((a->d_beat += dt) > 9.f) a->d_beat = 0.f; /* wing beats between glides */\n"
+         "    a->run_w = approach(a->run_w, (dz > 150.f || v > 0.8f * DRAGON_FLY_V || a->d_beat < 4.f) ? 1.f : 0.f, dt * 1.5f);\n",
+         "    const f32 want_walk = v >= 360.f ? 1.f : v <= 80.f ? 0.f : (v - 80.f) / 280.f;\n"
+         "    a->walk_w = approach(a->walk_w, want_walk, dt * 2.5f);\n"
+         "    if ((a->d_beat += dt) > 9.5f) a->d_beat = 0.f; /* wing beats with brief high-speed glides */\n"
+         "    const int soar_glide = v >= 650.f && dz <= 60.f && a->d_beat >= 7.0f;\n"
+         "    a->run_w = approach(a->run_w, soar_glide ? 0.f : 1.f, dt * 1.8f);\n", 1),
+        ("    a->walk_w = approach(a->walk_w, fast > 80.f ? 1.f : 0.f, dt * 2.0f);\n"
+         "    /* it beats its wings when it climbs, and now and then between glides */\n"
+         "    if ((a->d_beat += dt) > 8.f) a->d_beat = 0.f;\n"
+         "    a->run_w = approach(a->run_w, v[2] > 0.10f * fast || (v[2] > -0.15f * fast && a->d_beat < 4.5f) ? 1.f : 0.f, dt * 2.0f);\n",
+         "    const f32 want_walk = fast >= 360.f ? 1.f : fast <= 80.f ? 0.f : (fast - 80.f) / 280.f;\n"
+         "    a->walk_w = approach(a->walk_w, want_walk, dt * 2.5f);\n"
+         "    /* beat wings when climbing, banking, or flying slow/medium; only hold brief glides while soaring fast and straight */\n"
+         "    if ((a->d_beat += dt) > 9.5f) a->d_beat = 0.f;\n"
+         "    const int soar_glide = fast >= 650.f && fabsf(bank) < 0.18f && v[2] <= 0.05f * fast && a->d_beat >= 7.0f;\n"
+         "    a->run_w = approach(a->run_w, soar_glide ? 0.f : 1.f, dt * 2.0f);\n", 1),
+        ("            if (a->d_clip_w > 0.01f && S->have[a->d_clip]) { /* T-CHARS4: dragon fight clip over everything */\n"
+         "                const OskAnimClip *dc = &S->clip[a->d_clip];\n"
+         "                osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                pose_sample(a, S, dc, osk_anim_time(dc, a->d_clip_t, a->d_loop), b->pb);\n"
+         "                osk_anim_blend(b->pa, b->pa, b->pb, a->d_clip_w > 1.f ? 1.f : a->d_clip_w, S->skel.bone_count);\n"
+         "            }\n",
+         "            if (a->d_clip_w > 0.01f && S->have[a->d_clip]) { /* T-CHARS4: dragon fight clip over everything */\n"
+         "                const OskAnimClip *dc = &S->clip[a->d_clip];\n"
+         "                if (a->d_clip == CLIP_D_FLYIN || a->d_clip == CLIP_D_FLYOUT) {\n"
+         "                    *b->pb = *b->pa;\n"
+         "                    osk_anim_sample(dc, osk_anim_time(dc, a->d_clip_t, a->d_loop), b->pb);\n"
+         "                } else {\n"
+         "                    osk_anim_pose_bind(&S->skel, b->pb);\n"
+         "                    pose_sample(a, S, dc, osk_anim_time(dc, a->d_clip_t, a->d_loop), b->pb);\n"
+         "                }\n"
+         "                osk_anim_blend(b->pa, b->pa, b->pb, a->d_clip_w > 1.f ? 1.f : a->d_clip_w, S->skel.bone_count);\n"
+         "            }\n", 1),
         (END, '#include "kes_actor.inc.h"\n', 1),
     ],
     # what scripts dress people in, and mannequins (kes_outfit.inc.h)
@@ -1233,6 +1282,20 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
     ],
     "asset/resource.c": [
         ("        if (px && mats[i].normal_key && !(", "        if (px && !(", 1), # nor have the coarsest a normal map: a plain one will do (lodsnowpx_f in cg2essl.py)
+        # synthetic menu meshes (e.g. main menu smoke quads) belong in the menu pool so their textures upgrade immediately and draw_state tracks full mip
+        ("    if (!ensure_budget(OSK_RES_MESH, size, &ev, priority, 0)) {\n",
+         "    if (!ensure_budget(OSK_RES_MESH, size, &ev, priority, priority >= MENU_FROM)) {\n", 1),
+        ("    s->pend_bytes = size;\n    hash_insert(idx);\n",
+         "    s->pend_bytes = size;\n    hash_insert(idx);\n    if (priority >= MENU_FROM) menu_add(idx);\n", 1),
+    ],
+    "fx/particles.c": [
+        # main menu fog/smoke: request at menu priority and hold drawing until its full-res smoke texture is resident (no blocky 16x16 startup flash)
+        ("    return osk_res_mesh_from_memory(key, buf, l.size, 1000.f);\n",
+         "    return osk_res_mesh_from_memory(key, buf, l.size, MENU ? OSK_RES_PRIORITY_MENU : 1000.f);\n", 1),
+        ("    osk_res_touch(m->res, 1000.f);\n    return osk_res_mesh_gpu(m->res);\n",
+         "    osk_res_touch(m->res, MENU ? OSK_RES_PRIORITY_MENU : 1000.f);\n"
+         "    if (MENU && osk_res_draw_state(m->res) < OSK_RES_DRAW_FULL) return 0;\n"
+         "    return osk_res_mesh_gpu(m->res);\n", 1),
     ],
     "ui/ui_swf_craft.c": [ # a pot, a rack or a smelter needs no skill: the movie's own sample figures stood there
         ("    if (!s || !osk_av_is_skill(craft.f.skill)) return;\n    char name[OSK_NAME_LEN];\n",

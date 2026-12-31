@@ -784,8 +784,8 @@ static u32 tex_bytes(const u32 *key) {
  * these come in pieces, a few milliseconds of them with each picture, to a second one that takes its place when it is whole.
  * Every piece is read when something is drawn with the texture, that is, when the game takes it for there. */
 #define SQUARE 64u         /* blocks or texels a side: together in memory */
-#define AT_ONCE 98304u    /* bytes: smaller ones come whole (covers 256x256 ETC2 without pop-in) */
-#define FIRST 98304u      /* bytes of small levels to begin with (256x256 base while 512/1024 streams) */
+#define AT_ONCE 360448u   /* bytes: smaller ones come whole (covers 512x512 ETC2_RGBA/menu smoke without low-mip pop-in) */
+#define FIRST 196608u     /* bytes of small levels to begin with (256x256/512x512 base while 1024 streams) */
 #define NEW_PLACE 3072u   /* KB with one picture: this is another place, and nothing moves yet */
 static struct { s64 left; u32 kb, place, w, h; } U = {.place = 2};
 static void uploads_begin(u32 busy, u32 w, u32 h) { /* with each picture; busy: microseconds of work in the last one without them */
@@ -794,7 +794,7 @@ static void uploads_begin(u32 busy, u32 w, u32 h) { /* with each picture; busy: 
     if (U.kb >= NEW_PLACE) U.place = 2;
     else if (U.place) U.place--;
     U.kb = 0;
-    U.left = busy + 2500u > turn ? 2500 : turn - busy > 9000u ? 9000 : (s64)(turn - busy);
+    U.left = busy + 4000u > turn ? 4000 : turn - busy > 10000u ? 10000 : (s64)(turn - busy);
 }
 static int uploads_wait(void) { /* may what is drawn now wait for its details? What is drawn once and kept may not. */
     return !U.place && U.kb < NEW_PLACE && C.img && (C.img->f16 || (C.w == U.w && C.h == U.h));

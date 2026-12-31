@@ -122,7 +122,7 @@ void kes_quality(OskQuality *q) {
         to(&q->grass_radius, 800.f), to(&q->grass_full, 300.f), to(&q->grass_far_density, 0.25f);
         q->grass_max_tris = (u32)(60000.f * powf(0.2f, s_k));
         to(&q->actor_far_cull_px, 30.f), to(&q->actor_spawn_radius, 5000.f);
-        to(&q->mesh_lod_px, 8.f), to(&q->nm_lod_px, 180.f);
+        to(&q->mesh_lod_px, 8.f), to(&q->nm_lod_px, 120.f);
         to(&q->gov_budget_ms, 12.f), to(&q->gov_auto_ms, 17.f); /* it leaves out more even where there is time: for more pictures */
         if (s_k > 0.75f) q->point_lights_max = 1;
         to(&q->ptc_radius, 2200.f), to(&q->ptc_px, 5000.f), to(&q->ptc_px_max, 25000.f), to(&q->ptc_birth, 0.5f);
@@ -137,7 +137,8 @@ void kes_quality(OskQuality *q) {
     to(&q->grass_radius, v.grass_radius), to(&q->grass_full, v.grass_full);
     q->grass_max_tris = v.grass_max_tris;
     to(&q->actor_far_cull_px, v.actor_far_cull_px), to(&q->actor_spawn_radius, v.actor_spawn_radius);
-    to(&q->mesh_lod_px, v.mesh_lod_px), to(&q->nm_lod_px, 16.f);
+    to(&q->mesh_lod_px, v.mesh_lod_px), to(&q->nm_lod_px, 6.f);
+    if (high >= 0.95f) q->nm_lod_px = 0.f;
     q->lodblk_px = 24.f, to(&q->lodblk_px, v.lodblk_px); /* 0 means 24: OSK_LODBLK_PX */
     q->extra_mem_mb = (u32)((f32)v.extra_mem_mb * high + 0.5f);
     if (kes_quality_pool() < POOL && q->extra_mem_mb > 24u) q->extra_mem_mb = 24u; /* the menus' pictures live there as well */
