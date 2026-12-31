@@ -69,9 +69,14 @@ static void *watch(void *arg) {
     const Look look = (Look)arg;
     double at0 = 0, at, due = 0;
     uint32_t n0 = 0, n;
-    for (int looks = 0, lost = 0; lost < 50;) {
+    for (int looks = 0, lost = 0;;) {
         const int r = look(&at, &n, due);
-        if (r) { lost += r < 0, looks = 0, due = 0, usleep(r < 0 ? 200000 : 5000); continue; } /* asleep, the screen off */
+        if (r) {
+            if (r < 0 && lost < 20) lost++;
+            looks = 0, due = 0;
+            usleep(r < 0 ? (lost >= 10 ? 1000000 : 200000) : 5000); /* asleep, screen off: back off, stay alive for wake */
+            continue;
+        }
         lost = 0;
         double every = s_every;
         if (looks) {

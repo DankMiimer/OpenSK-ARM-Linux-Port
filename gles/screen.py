@@ -36,11 +36,42 @@ FILES = {
          "    if (sw && !activation_off() && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n", 1),
         ("    if ((QG.controls & OSK_QCTL_ACTIVATE) && !osk_dialogue_active() && (!DR.target || (QG.controls & OSK_QCTL_MOVEMENT)))\n",
          "    if ((QG.controls & OSK_QCTL_ACTIVATE) && !osk_dialogue_active() && (!DR.target || DR.swing || (QG.controls & OSK_QCTL_MOVEMENT)))\n", 1),
-        # tighter interaction hitboxes: exact collision hit wins for items/containers, tighter sphere fallback for open/load doors
+        # tighter interaction hitboxes: exact collision hit wins for items/containers, tighter sphere fallback for open/load doors,
+        # exact capsule aim (no 25-degree pitchless cone) & third-person crosshair alignment for NPC talk/mount/pickpocket,
+        # and living NPCs standing in front of a door take priority over the door behind them
         ("        if (t < 0.f || t >= best || t - c[3] > wall || perp2 > 0.36f * c[3] * c[3]) continue;\n",
          "        if (t < 0.f || t >= best || t - c[3] > wall || perp2 > 0.20f * c[3] * c[3]) continue;\n", 1),
         ("    f32 rad = ref->sphere[3] < 192.f ? ref->sphere[3] : 192.f;\n    if (got && hit.distance < t - rad) return;\n",
          "    f32 rad = ref->sphere[3] < 40.f ? ref->sphere[3] : 40.f;\n    if (got && hit.distance < t - rad) return;\n", 1),
+        ("    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n",
+         "    OskActorPick kes_apk;\n"
+         "    const f32 kes_npc_d = !activation_off() && osk_actors_pick(eye, fwd, reach, 0, &kes_apk) ? kes_apk.dist : 1e9f;\n"
+         "    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n"
+         "        if (kes_npc_d < hit.distance - 4.f) return;\n", 1),
+        ("    const u32 sw = swing_pick(NULL, eye, fwd, reach, got ? hit.distance : 1e9f);\n",
+         "    const u32 sw = swing_pick(NULL, eye, fwd, reach, fminf(got ? hit.distance : 1e9f, kes_npc_d));\n", 1),
+        ("    if (!l || !osk_world_ref_enabled(cell, l->ref_index) || parent_only(l->ref_form_id)) return;\n",
+         "    if (!l || !osk_world_ref_enabled(cell, l->ref_index) || parent_only(l->ref_form_id) || kes_npc_d < t - 4.f) return;\n", 1),
+        ("    const u32 ref = osk_actors_pick(eye, fwd, 200.f, OSK_ACTOR_PICK_CONE, &pk);\n",
+         "    const u32 ref = osk_actors_pick(eye, fwd, 200.f, 0, &pk);\n", 1),
+        ("    if (!s_mount.active && !osk_dialogue_active() && (pr & OSK_BTN_CROSS) && !DR.target && DR.phase == OSK_APP_TRANSITION_NONE) {\n"
+         "        f32 fwd[3], eye[3];\n"
+         "        osk_camera_basis(&A.camera, fwd, NULL, NULL);\n"
+         "        memcpy(eye, A.player.pos, sizeof eye);\n"
+         "        eye[2] += osk_player_eye_height(&A.player);\n",
+         "    if (!s_mount.active && !osk_dialogue_active() && (pr & OSK_BTN_CROSS) && !DR.target && DR.phase == OSK_APP_TRANSITION_NONE) {\n"
+         "        f32 fwd[3], eye[3];\n"
+         "        aim_ray(&A.frame.view, fwd, eye);\n", 1),
+        ("static int talk_prompt(char *out, u32 cap) {\n"
+         "    if (s_mount.active || osk_dialogue_active() || DR.target || orders_on() || A.camera.mode == OSK_CAMERA_FREE) return 0;\n"
+         "    f32 fwd[3], eye[3];\n"
+         "    osk_camera_basis(&A.camera, fwd, NULL, NULL);\n"
+         "    memcpy(eye, A.player.pos, sizeof eye);\n"
+         "    eye[2] += osk_player_eye_height(&A.player);\n",
+         "static int talk_prompt(char *out, u32 cap) {\n"
+         "    if (s_mount.active || osk_dialogue_active() || DR.target || orders_on() || A.camera.mode == OSK_CAMERA_FREE) return 0;\n"
+         "    f32 fwd[3], eye[3];\n"
+         "    aim_ray(&A.frame.view, fwd, eye);\n", 1),
         ("    f32 occluder = osk_collision_raycast(A.col, eye, fwd, reach + 64.f, &hit) ? hit.distance : 1e9f;\n    osk_witems_pick(eye, fwd, reach, occluder, &IT.target);\n",
          "    const int got_hit = osk_collision_raycast(A.col, eye, fwd, reach + 64.f, &hit);\n"
          "    f32 occluder = got_hit ? hit.distance : 1e9f;\n"
