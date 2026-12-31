@@ -4,6 +4,10 @@
 !.github/
 !.github/ISSUE_TEMPLATE/
 !.github/ISSUE_TEMPLATE/*.yml
+!docs/
+!docs/*.md
+!docs/images/
+!docs/images/*.png
 !README.md
 !LICENSE
 !bridge.cmake

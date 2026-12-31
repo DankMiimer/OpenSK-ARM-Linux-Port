@@ -2,7 +2,7 @@
 
 Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0). One download works across KNULLI, BananaOS, ArkOS, muOS, ROCKNIX, AmberELEC, and spruceOS — with or without PortMaster.
 
-> **Early / playable.** No game files are included. You need your own PC copy of **[Skyrim (2011)](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)** from Steam (delisted from Steam search, still accessible via direct link — **Special Edition / Anniversary Edition does not work**).
+> **Early / playable.** No game files are included. You need your own PC copy of **[Skyrim (2011) or Legendary Edition](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)** from Steam (**Special Edition / Anniversary Edition does not work**). 👉 **[Step-by-step guide with pictures: how to find, buy & download the right version on Steam](docs/steam-guide.md)**
 
 ## Quick Install
 
