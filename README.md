@@ -2,14 +2,17 @@
 
 Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by [OpenSK-Vita v1.3.0](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.3.0). One download works across KNULLI, BananaOS, ArkOS, muOS, ROCKNIX, AmberELEC, and spruceOS — with or without PortMaster.
 
-> **Early / playable.** No game files are included. You need your own PC copy of **[Skyrim (2011) or Legendary Edition](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)** from Steam (**Special Edition / Anniversary Edition does not work**). 👉 **[Step-by-step guide with pictures: how to find, buy & download the right version on Steam](docs/steam-guide.md)**
+> **Early / playable.** No game files are included. You must own a legal PC copy of **Skyrim (2011)** or **Legendary Edition** (**Special Edition / Anniversary Edition does not work**).
+>
+> - **Get Skyrim (2011) on Steam** *(unlisted from Steam search)*: https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/
+> - **Step-by-step visual guide:** [How to find, buy & download the right version on Steam](docs/steam-guide.md)
 
 ## Quick Install
 
 1. **Download [`opensk.zip`](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest/download/opensk.zip)** from [Releases](https://github.com/DankMiimer/OpenSK-ARM-Linux-Port/releases/latest) (you do **not** need the `ffmpeg` file — that's just license source code). Unpack it (`Skyrim.sh` + `opensk/`) into your handheld's ports folder, or drop `opensk.zip` directly into PortMaster's `autoinstall/` folder.
-2. **Copy your Skyrim files** from your PC into the `opensk/` folder:
-   - In Steam: right-click **Skyrim** → **Manage** → **Browse local files** → copy the **`Data`** folder into `opensk/`.
-   - `Strings` and `Interface` are required; `Video` can be skipped. Add-ons and mods are ignored.
+2. **Copy your Skyrim (2011) files** from your PC into the `opensk/` folder ([need help finding/buying it on Steam?](docs/steam-guide.md)):
+   - In Steam (using [Skyrim 2011 / AppID 72850](https://store.steampowered.com/app/72850/The_Elder_Scrolls_V_Skyrim/)): right-click **The Elder Scrolls V: Skyrim** → **Manage** → **Browse local files** → copy the **`Data`** folder into `opensk/`.
+   - `Strings` and `Interface` are required; `Video` can be skipped. Add-ons (including Legendary Edition DLCs) and mods are ignored.
 3. **Plug in your charger and launch Skyrim** from your ports list.
    - First launch converts your files once on the handheld (**~17 minutes** on an RG34XX SP, with all voices and music). You can quit or run out of battery anytime — the next launch picks up where it left off.
    - **Space needed:** 5.5 GB for your copied files + **4.5 GB free** while installing (**5.5 GB** on 1 GB handhelds). When done, the installer can delete the leftover copied files, leaving **5.2 GB** total (3.8 GB game data + 1.4 GB `Skyrim - Voices.bsa`).
