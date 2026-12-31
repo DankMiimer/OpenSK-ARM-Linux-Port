@@ -33,16 +33,23 @@ static volatile sig_atomic_t s_quit;
 static int s_signals;
 
 /* Capture button/trigger presses inside SDL_PumpEvents() before kes_gl_swap() flushes events, so short taps between
- * frames (and cross-thread GL pumps on KMSDRM/Wayland) are never dropped. */
+ * frames (and cross-thread GL pumps on KMSDRM/Wayland) are never dropped. Analog triggers use rising-edge hysteresis
+ * so axis jitter while held does not re-fire pressed every frame. */
 static int pad_watch(void *user, SDL_Event *ev) {
+    static int s_trig_down[2];
     (void)user;
     if (ev->type == SDL_CONTROLLERBUTTONDOWN && ev->cbutton.button < 31)
         __atomic_fetch_or(&s_latch_sdl, 1u << ev->cbutton.button, __ATOMIC_RELAXED);
     else if (ev->type == SDL_CONTROLLERAXISMOTION) {
-        if (ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT && ev->caxis.value > 8000)
-            __atomic_fetch_or(&s_latch_trig, OSK_BTN_L, __ATOMIC_RELAXED);
-        else if (ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && ev->caxis.value > 8000)
-            __atomic_fetch_or(&s_latch_trig, OSK_BTN_R, __ATOMIC_RELAXED);
+        int idx = ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : -1;
+        if (idx >= 0) {
+            if (ev->caxis.value > 8000 && !s_trig_down[idx]) {
+                s_trig_down[idx] = 1;
+                __atomic_fetch_or(&s_latch_trig, idx ? OSK_BTN_R : OSK_BTN_L, __ATOMIC_RELAXED);
+            } else if (ev->caxis.value < 4000) {
+                s_trig_down[idx] = 0;
+            }
+        }
     }
     return 1;
 }

@@ -398,34 +398,15 @@ float kes_ui_over(void) {
     return over > 1.f ? over : 1.f;
 }
 
-static float s_prompt[4] = {1e9f, 1e9f, -1e9f, -1e9f}; /* x0, y0, x1, y1: middle band */
-static float s_sub[4]    = {1e9f, 1e9f, -1e9f, -1e9f}; /* bottom band (multi-line subtitles must not split across y=400) */
-static float s_top[4]    = {1e9f, 1e9f, -1e9f, -1e9f}; /* top band (multi-line top messages must not split across y=150) */
-static void box_add(float r[4], const float *first, size_t stride, unsigned n) {
-    for (unsigned i = 0; i < n; i++) {
-        const float *q = (const float *)((const char *)first + i * stride);
-        if (q[0] < r[0]) r[0] = q[0];
-        if (q[1] < r[1]) r[1] = q[1];
-        if (q[0] + q[2] > r[2]) r[2] = q[0] + q[2];
-        if (q[1] + q[3] > r[3]) r[3] = q[1] + q[3];
-    }
+#define KES_HUD_BANDS 1024u /* matches OSK_HUD_MAX_QUADS */
+static unsigned char s_hud_band[KES_HUD_BANDS];
+static int s_hud_cur = -1;
+void kes_hud_begin(void) { memset(s_hud_band, 0, sizeof s_hud_band), s_hud_cur = -1; }
+void kes_hud_band(unsigned from, unsigned to, int band) {
+    if (to > KES_HUD_BANDS) to = KES_HUD_BANDS;
+    for (unsigned i = from; i < to; i++) s_hud_band[i] = (unsigned char)band;
 }
-static int in_box(const float r[4], float x0, float y0, float x1, float y1) {
-    return r[2] > r[0] && x0 > r[0] - 1.f && y0 > r[1] - 1.f && x1 < r[2] + 1.f && y1 < r[3] + 1.f;
-}
-void kes_hud_begin(void) {
-    static const float empty[4] = {1e9f, 1e9f, -1e9f, -1e9f};
-    memcpy(s_prompt, empty, sizeof empty);
-    memcpy(s_sub, empty, sizeof empty);
-    memcpy(s_top, empty, sizeof empty);
-}
-void kes_prompt(const float *first, size_t stride, unsigned n) {
-    static const float empty[4] = {1e9f, 1e9f, -1e9f, -1e9f};
-    memcpy(s_prompt, empty, sizeof empty);
-    box_add(s_prompt, first, stride, n);
-}
-void kes_subtitle(const float *first, size_t stride, unsigned n) { box_add(s_sub, first, stride, n); }
-void kes_top(const float *first, size_t stride, unsigned n) { box_add(s_top, first, stride, n); }
+void kes_hud_quad(int index) { s_hud_cur = index; }
 
 /* In a menu everything stays together in the middle, and what is wide and reaches the sheet's upper or lower edge (shades), or goes
  * from one to the other (panels, their lines), goes on to the screen's. In play there are only the few things of the HUD: those above
@@ -434,6 +415,8 @@ static int s_as_is;
 void kes_ui_as_is(int on) { s_as_is = on; }
 void kes_place(float *xy, size_t stride, int fixed) {
     if (s_as_is) return;
+    const int band = s_hud_cur >= 0 && (unsigned)s_hud_cur < KES_HUD_BANDS ? s_hud_band[s_hud_cur] : KES_BAND_AUTO;
+    if (band == KES_BAND_SCREEN) return; /* already in final screen coordinates (0..960, 0..kes_ui_height()) */
     const float z = s_zoom, extra = kes_ui_height() - 544.f * z;
 #define V(i) ((float *)((char *)xy + (i) * stride))
     if (fixed) { /* the local map: all of the screen, and what of its picture that is */
@@ -464,9 +447,9 @@ void kes_place(float *xy, size_t stride, int fixed) {
     const float middle = 0.5f * (y0 + y1);
     const int wide = (x1 - x0 > 200.f || (y0 < 4.f && y1 > 540.f)), menu = z > 1.f || osk_ui_active() || osk_app_race_menu_open();
     if (!menu && !(wide && y1 - y0 > 400.f)) {
-        if (in_box(s_prompt, x0, y0, x1, y1)) move = 0.5f * extra;
-        else if (in_box(s_sub, x0, y0, x1, y1)) move = extra;
-        else if (in_box(s_top, x0, y0, x1, y1)) move = 0.f;
+        if (band == KES_BAND_TOP) move = 0.f;
+        else if (band == KES_BAND_MID) move = 0.5f * extra;
+        else if (band == KES_BAND_BOT) move = extra;
         else move = middle < 150.f ? 0.f : middle > 400.f ? extra : move;
     }
     for (int i = 0; i < 4; i++) {

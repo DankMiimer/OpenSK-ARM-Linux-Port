@@ -20,6 +20,9 @@ FILES = {
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
     "app/app.c": [
+        # floating 3D quest markers: project into true UI screen height (0..kes_ui_height()) instead of 544
+        ("        out[n].y = (0.5f - y / w * 0.5f) * OSK_HUD_H;\n",
+         "        out[n].y = (0.5f - y / w * 0.5f) * kes_ui_height();\n", 1),
         # cart ride: clamp head yaw/pitch so the player cannot turn 360 degrees while seated in the cart
         ("    if (QG.ride_look[1] > 1.2f) QG.ride_look[1] = 1.2f;\n    if (QG.ride_look[1] < -1.2f) QG.ride_look[1] = -1.2f;\n",
          "    if (QG.ride_look[0] > 1.35f) QG.ride_look[0] = 1.35f;\n    if (QG.ride_look[0] < -1.35f) QG.ride_look[0] = -1.35f;\n"
@@ -628,6 +631,9 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "if (fabsf(kx * fine - 1.f) < 0.04f && fabsf(ky * fine - 1.f) < 0.04f) kx = ky = 1.f / fine, kes_ui_snap(&px, NULL);", 1),
     ],
     "app/vita/main_vita.c": [
+        # tell kes_place() which HUD quad index is being drawn so every HUD group moves as a unit
+        ("                for (u32 i = 0; i < gh->quad_count; i++) hud_quad(&gh->quads[i], s_hud_img, 0, 4); /* T-HUD baked art + Skyrim-font glyphs */\n",
+         "                for (u32 i = 0; i < gh->quad_count; i++) kes_hud_quad((int)i), hud_quad(&gh->quads[i], s_hud_img, 0, 4); /* T-HUD baked art + Skyrim-font glyphs */\n                kes_hud_quad(-1);\n", 1),
         # at the highest levels the world fills the 96 MB, and a menu's pictures found no room: more where the handheld has it (kes_quality.c)
         ("    gc.main_gpu_bytes = 96u << 20;", "    gc.main_gpu_bytes = kes_quality_pool() << 20;", 1),
         # the launcher's quality.txt says only how large the screen is: the setting Graphics Mode decides the rest
@@ -837,17 +843,33 @@ static void bark_done(void) {
          "        f32 score = exact ? t - 200.f : t + miss * 24.f; /* exact mesh hit wins, else nearest to crosshair */\n", 1),
     ],
     "hud/hud_art.c": [
-        # reset per-frame HUD band boxes and keep multi-line subtitles / top messages together (never split across y=400 / y=150)
+        # per-quad HUD band tags so no element (subtitles, enemy bar+name, quest notes, location, arrows, markers) ever splits across y=150/400
         ("void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 bar_alpha[3]) {\n",
          "void hud_art_build(OskHud *h, const OskHudInput *in, OskHudList *o, const f32 bar_alpha[3]) {\n    kes_hud_begin();\n", 1),
         ("    grow(o, i0, cx, bottom, k);\n    return (int)n;\n",
-         "    grow(o, i0, cx, bottom, k);\n    kes_subtitle(&o->quads[i0].x, sizeof o->quads[0], o->quad_count - i0);\n    return (int)n;\n", 1),
+         "    grow(o, i0, cx, bottom, k);\n    kes_hud_band(i0, o->quad_count, KES_BAND_BOT);\n    return (int)n;\n", 1),
+        ("    spr_full(o, sprite(\"shout_warning\"), flash_alpha(&h->flash_f[2], kShoutWarning, 26, fr));\n    grow(o, g0, top_x, top_y, hs);\n",
+         "    spr_full(o, sprite(\"shout_warning\"), flash_alpha(&h->flash_f[2], kShoutWarning, 26, fr));\n    grow(o, g0, top_x, top_y, hs);\n    kes_hud_band(g0, o->quad_count, KES_BAND_TOP);\n", 1),
+        ("    grow(o, g0, top_x, top_y, hs);\n    /* ---- floating quest markers: the tip over the target */\n",
+         "    grow(o, g0, top_x, top_y, hs);\n    kes_hud_band(g0, o->quad_count, KES_BAND_TOP);\n    g0 = o->quad_count;\n    /* ---- floating quest markers: the tip over the target */\n", 1),
+        ("        spr(o, fm, f->x - fm->x - fm->w * 0.5f, f->y - fm->y - fm->h, 0, fm->w, f->alpha);\n    }\n    g0 = o->quad_count;\n",
+         "        spr(o, fm, f->x - fm->x - fm->w * 0.5f, f->y - fm->y - fm->h, 0, fm->w, f->alpha);\n    }\n    kes_hud_band(g0, o->quad_count, KES_BAND_SCREEN);\n    g0 = o->quad_count;\n", 1),
+        ("    if (in->crosshair && !in->dead) spr_full(o, sprite(in->back || (in->prompt && in->prompt[0] == '~') ? \"crosshair_target\" : \"crosshair\"), 1.f);\n    grow(o, g0, mid_x, mid_y, hs);\n",
+         "    if (in->crosshair && !in->dead) spr_full(o, sprite(in->back || (in->prompt && in->prompt[0] == '~') ? \"crosshair_target\" : \"crosshair\"), 1.f);\n    grow(o, g0, mid_x, mid_y, hs);\n    kes_hud_band(g0, o->quad_count, KES_BAND_MID);\n", 1),
+        ("        if (ai) grow(o, g0, ai->x + ai->w, ai->y + ai->h, hs);\n",
+         "        if (ai) grow(o, g0, ai->x + ai->w, ai->y + ai->h, hs);\n        kes_hud_band(g0, o->quad_count, KES_BAND_BOT);\n", 1),
+        ("    grow(o, g0, mid_x, mid_y, hs);\n    /* ---- quest updates / skill increases (centre top) */\n    g0 = o->quad_count;\n    quest_notes(h, in->dt, o);\n    grow(o, g0, top_x, top_y, hs);\n",
+         "    grow(o, g0, mid_x, mid_y, hs);\n    kes_hud_band(g0, o->quad_count, KES_BAND_MID);\n    /* ---- quest updates / skill increases (centre top) */\n    g0 = o->quad_count;\n    quest_notes(h, in->dt, o);\n    grow(o, g0, top_x, top_y, hs);\n    kes_hud_band(g0, o->quad_count, KES_BAND_TOP);\n", 1),
+        ("        text_box(o, MEDIUM, 22.f, OSK_HUD_W * 0.08f, OSK_HUD_H * 0.46f, OSK_HUD_W * 0.42f, 0, (a << 24) | 0x00FFFFFFu, in->help);\n",
+         "        g0 = o->quad_count;\n        text_box(o, MEDIUM, 22.f, OSK_HUD_W * 0.08f, OSK_HUD_H * 0.46f, OSK_HUD_W * 0.42f, 0, (a << 24) | 0x00FFFFFFu, in->help);\n        kes_hud_band(g0, o->quad_count, KES_BAND_MID);\n", 1),
+        ("    if (in->dead) text_box(o, MEDIUM, 24.f, 0.f, OSK_HUD_H / 2 - 20, OSK_HUD_W, 2, 0xFFFFFFFFu, \"You Died\");\n",
+         "    if (in->dead) { g0 = o->quad_count; text_box(o, MEDIUM, 24.f, 0.f, OSK_HUD_H / 2 - 20, OSK_HUD_W, 2, 0xFFFFFFFFu, \"You Died\"); kes_hud_band(g0, o->quad_count, KES_BAND_MID); }\n", 1),
         # not over a conversation, whose way out is written where the arrows are counted
         ("        const char *an = in->ammo_shown && in->ammo_name ? in->ammo_name : NULL;\n",
          "        extern int osk_dialogue_active(void);\n        const char *an = in->ammo_shown && in->ammo_name && !osk_dialogue_active() ? in->ammo_name : NULL;\n", 1),
         ('sprite("btn_PS3_A")', 'sprite(KES_PIC(sprite, "A"))', 1), ('sprite("btn_PS3_B")', 'sprite(KES_PIC(sprite, "B"))', 1),
         ("    if (in->back && !in->dead) {\n", "    kes_pad_back(in->back && !in->dead);\n    if (in->back && !in->dead) {\n", 1),
-        ("grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n", "grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n        kes_prompt(&o->quads[g0].x, sizeof o->quads[0], o->quad_count - g0);\n", 1),
+        ("grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n", "grow(o, g0, mid_x, ra ? ra->y : mid_y, hs);\n        kes_hud_band(g0, o->quad_count, KES_BAND_MID);\n", 1),
         # where the compass is large: the texts of the upper corners under it; the meters, which cannot be wider, a little higher (more, and
         # their frames look squashed)
         ("/* top-left messages, grown from the corner they are locked to */\n",
@@ -858,12 +880,12 @@ static void bark_done(void) {
          "/* top-left messages, grown from the corner they are locked to */\n", 1),
         ("    if (a) grow(o, i0, a->x, a->y, s_hud_scale);\n", # over a menu: smaller, above its list
          "    const f32 k = kes_over_menu() ? fmaxf(1.f, 0.7f * s_hud_scale) : s_hud_scale;\n    if (a) grow(o, i0, a->x, kes_over_menu() ? a->y : kes_under(a->y, k), k);\n"
-         "    if (!kes_over_menu()) kes_top(&o->quads[i0].x, sizeof o->quads[0], o->quad_count - i0);\n"
+         "    if (!kes_over_menu()) kes_hud_band(i0, o->quad_count, KES_BAND_TOP);\n"
          "    for (u32 i = i0; i < o->quad_count && kes_over_menu(); i++) o->quads[i].y -= 0.5f * (kes_ui_height() - 544.f), kes_notice(o->quads[i].x + o->quads[i].w);\n", 1),
-        ("grow(o, g0, la->x + la->aux[0], la->y, hs);", "grow(o, g0, la->x + la->aux[0], kes_under(la->y, hs), hs);", 1),
-        ("me->x, me->y + me->h, ms);\n", "me->x, me->y + me->h, ms), kes_higher(o, g0, me->y + me->h, hs / ms);\n", 1),
-        ("he->x + he->w * 0.5f, he->y + he->h, ms);\n", "he->x + he->w * 0.5f, he->y + he->h, ms), kes_higher(o, g0, he->y + he->h, hs / ms);\n", 1),
-        ("se->x + se->w, se->y + se->h, ms);\n", "se->x + se->w, se->y + se->h, ms), kes_higher(o, g0, se->y + se->h, hs / ms);\n", 1),
+        ("grow(o, g0, la->x + la->aux[0], la->y, hs);", "grow(o, g0, la->x + la->aux[0], kes_under(la->y, hs), hs), kes_hud_band(g0, o->quad_count, KES_BAND_TOP);", 1),
+        ("me->x, me->y + me->h, ms);\n", "me->x, me->y + me->h, ms), kes_higher(o, g0, me->y + me->h, hs / ms), kes_hud_band(g0, o->quad_count, KES_BAND_BOT);\n", 1),
+        ("he->x + he->w * 0.5f, he->y + he->h, ms);\n", "he->x + he->w * 0.5f, he->y + he->h, ms), kes_higher(o, g0, he->y + he->h, hs / ms), kes_hud_band(g0, o->quad_count, KES_BAND_BOT);\n", 1),
+        ("se->x + se->w, se->y + se->h, ms);\n", "se->x + se->w, se->y + se->h, ms), kes_higher(o, g0, se->y + se->h, hs / ms), kes_hud_band(g0, o->quad_count, KES_BAND_BOT);\n", 1),
         ("clampf(hud, 1.f, OSK_HUD_SCALE_MAX)", "clampf(hud * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
         ("clampf(subtitles, 1.f, OSK_HUD_SUBTITLE_SCALE_MAX)", "clampf(subtitles * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SUBTITLE_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
     ],

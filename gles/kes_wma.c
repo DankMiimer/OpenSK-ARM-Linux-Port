@@ -191,7 +191,10 @@ static void seek(KesWma *w, u64 to)
             w->packet = p, w->flushed = 0, w->have = 0, w->at = 0;
             w->index[0] = w->index[1] = -1;
             if (p && !decode(w)) return;
-            if (p) w->at = (u64)(w->marks[w->packet - 1] / frame - 1u) * frame - w->have;
+            if (p) {
+                const u64 m = w->marks[w->packet - 1] / frame, pos = m > 1u ? (m - 1u) * frame : 0u;
+                w->at = pos > w->have ? pos - w->have : 0u;
+            }
         } while (w->at > to && p--);
     }
     while (w->at < to) {
