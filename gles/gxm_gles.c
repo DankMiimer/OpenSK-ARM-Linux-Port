@@ -784,8 +784,8 @@ static u32 tex_bytes(const u32 *key) {
  * these come in pieces, a few milliseconds of them with each picture, to a second one that takes its place when it is whole.
  * Every piece is read when something is drawn with the texture, that is, when the game takes it for there. */
 #define SQUARE 64u         /* blocks or texels a side: together in memory */
-#define AT_ONCE 24576u    /* bytes: smaller ones come whole */
-#define FIRST 24576u      /* bytes of small levels to begin with */
+#define AT_ONCE 98304u    /* bytes: smaller ones come whole (covers 256x256 ETC2 without pop-in) */
+#define FIRST 98304u      /* bytes of small levels to begin with (256x256 base while 512/1024 streams) */
 #define NEW_PLACE 3072u   /* KB with one picture: this is another place, and nothing moves yet */
 static struct { s64 left; u32 kb, place, w, h; } U = {.place = 2};
 static void uploads_begin(u32 busy, u32 w, u32 h) { /* with each picture; busy: microseconds of work in the last one without them */

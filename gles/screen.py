@@ -16,6 +16,7 @@ FILES = {
          "        q->frame_budget_ms = 1000.f / (f32)kes_fps_own();\n        q->frame_dt = 1.f / (f32)kes_fps_own();\n", 1),
         ("        q->grass_radius = 864.f;", "        q->grass_radius = 2600.f;\n        q->grass_far_density = 0.45f;", 1), # three times as far
         ("    q->grass_full = 384.f;\n", "    q->grass_full = 1100.f;\n", 1),
+        ("        q->nm_lod_px = 336.f;", "        q->nm_lod_px = 48.f;", 1), # keep crisp normal maps on rocks & house details outdoors (matches interiors)
         ("        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n",
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
@@ -23,6 +24,14 @@ FILES = {
         # floating 3D quest markers: project into true UI screen height (0..kes_ui_height()) instead of 544
         ("        out[n].y = (0.5f - y / w * 0.5f) * OSK_HUD_H;\n",
          "        out[n].y = (0.5f - y / w * 0.5f) * kes_ui_height();\n", 1),
+        # higher shadow caster cap so dense towns/forests never drop static shadows on box recenter,
+        # and faster/farther progressive texture mip upgrades so rocks & house details stay crisp at distance
+        ("const u32 sh_cap = (wsh & OSK_WORLD_SH_STATIC) ? 3072u : 512u;",
+         "const u32 sh_cap = (wsh & OSK_WORLD_SH_STATIC) ? 6144u : 512u;", 1),
+        ("static u32 tex_upgrades(void) { return A.quality.vblank_interval > 1u ? 8u : 4u; }",
+         "static u32 tex_upgrades(void) { return 8u; }", 1),
+        ("    rc.tex_dim_per_priority = 24.0f;\n    rc.tex_upgrade_priority = 3.5f;\n",
+         "    rc.tex_dim_per_priority = 48.0f;\n    rc.tex_upgrade_priority = 2.0f;\n", 1),
         # cart ride: clamp head yaw/pitch so the player cannot turn 360 degrees while seated in the cart
         ("    if (QG.ride_look[1] > 1.2f) QG.ride_look[1] = 1.2f;\n    if (QG.ride_look[1] < -1.2f) QG.ride_look[1] = -1.2f;\n",
          "    if (QG.ride_look[0] > 1.35f) QG.ride_look[0] = 1.35f;\n    if (QG.ride_look[0] < -1.35f) QG.ride_look[0] = -1.35f;\n"
@@ -411,12 +420,15 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_done();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
     ],
     "gfx/vita/gfx_shadow.c": [ # people's shadows: with every picture, all of them, on a map as fine as the device can (kes_shadow_*)
+        ("#define SH_MAX_CASTERS 2560u", "#define SH_MAX_CASTERS 4096u", 1),
+        ("#define SH_ST_MAX      2560u", "#define SH_ST_MAX      4096u", 1),
+        ("#define SH_ST_AT_MAX   700u ", "#define SH_ST_AT_MAX   1400u ", 1),
         ("S.quality == 1u ? 512u : 1024u;", "S.quality == 1u ? 512u : kes_shadow_res();", 1),
         ("#define SH_LIT_A_FRAME 1u ", "#define SH_LIT_A_FRAME 2u ", 1),
-        ("mv_gap = mover_quality() >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 2u : kes_shadow_gap();", 2),
+        ("mv_gap = mover_quality() >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 3u : kes_shadow_gap();", 2),
         ("(mover_quality() >= 3u ? 3u : mv_gap)", "mv_gap", 1),
         ("(all_now || mover_quality() >= 3u) ? SH_SLOTS : 2u;", "SH_SLOTS;", 1),
-        ("                list->shadow_dynamic_near, 0);\n", "                list->shadow_dynamic_near, 0);\n    mover_blur(1);\n", 1),
+        ("                list->shadow_dynamic_near, 0);\n", "                list->shadow_dynamic_near, 0);\n    mover_blur(SH_SLOTS + SH_TILES);\n", 1),
         # and of a map's tile only the piece they cover now, or did the last time: all of it, for four tiles, are seven screens' pixels
         ("    int mv_behind;         /* more tiles than slots last time */\n", "    int mv_behind;         /* more tiles than slots last time */\n    ShPiece mv_was[2][SH_TILES], mv_now[SH_TILES], mv_both[SH_SLOTS];\n", 1),
         ("static struct {\n    int ready;\n", """/* what movers cover of a tile, its first and last texels; x0 > x1: nothing */
