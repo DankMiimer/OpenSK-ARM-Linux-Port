@@ -42,20 +42,23 @@ void kes_binds_xbox(unsigned *b) {
     b[OSK_ACT_TWEEN] = OSK_BTN_CIRCLE;
     b[OSK_ACT_SPRINT] = OSK_BTN_EXT_L2, b[OSK_ACT_SHOUT] = OSK_BTN_EXT_R2;
     b[OSK_ACT_SNEAK] = OSK_BTN_EXT_L3, b[OSK_ACT_POV] = OSK_BTN_EXT_R3;
-    for (int i = 0; i < OSK_ACT_COUNT; i++) b[i] |= MARK;
+    b[OSK_ACT_WAIT] = OSK_BTN_SELECT;
+    for (int i = 0; i < OSK_ACT_ALL; i++) if (b[i]) b[i] |= MARK;
 }
 unsigned kes_bind(unsigned button) { return kes_xbox() ? button | MARK : button; }
 void kes_binds_fit(unsigned *b, const unsigned *vita) {
-    unsigned xbox[OSK_ACT_COUNT], was[OSK_ACT_COUNT];
+    unsigned xbox[OSK_ACT_ALL], was[OSK_ACT_ALL];
     memcpy(xbox, vita, sizeof xbox);
     kes_binds_xbox(xbox);
     const unsigned mark = kes_xbox() ? MARK : 0u, *from = kes_xbox() ? vita : xbox, *to = kes_xbox() ? xbox : vita;
+    int other = 0;
     memcpy(was, b, sizeof was);
-    for (int i = 0; i < OSK_ACT_COUNT; i++) {
-        if ((was[i] & MARK) == mark) continue;
+    for (int i = 0; i < OSK_ACT_ALL; i++) other |= was[i] && (was[i] & MARK) != mark;
+    for (int i = 0; other && i < OSK_ACT_ALL; i++) {
+        if (was[i] && (was[i] & MARK) == mark) continue;
         int own = was[i] != from[i]; /* the player's choice stays, and what it took from another action */
-        for (int j = 0; j < OSK_ACT_COUNT && !own; j++) own = was[j] != from[j] && (was[j] & ~MARK) == (to[i] & ~MARK);
-        b[i] = own ? (was[i] & ~MARK) | mark : to[i];
+        for (int j = 0; j < OSK_ACT_ALL && to[i] && !own; j++) own = was[j] != from[j] && (was[j] & ~MARK) == (to[i] & ~MARK);
+        b[i] = !own ? to[i] : was[i] ? (was[i] & ~MARK) | mark : 0u;
     }
 }
 static int s_back;
@@ -70,7 +73,9 @@ void kes_play(unsigned *buttons, unsigned *pressed, const unsigned *mine, const 
     frame = kes_pad_frame();
     drain &= b, b &= ~drain, p &= ~drain;
     const unsigned with = p & (OSK_BTN_SQUARE | OSK_BTN_L | OSK_BTN_START);
-    for (int i = 0; i < OSK_ACT_COUNT; i++) {
+    const int waits = (mine[OSK_ACT_WAIT] & OSK_BTN_SELECT) != 0; /* (when it is let go, and was with no other) */
+    for (int i = 0; i < OSK_ACT_ALL; i++) {
+        if (i == OSK_ACT_WAIT && waits) continue;
         const unsigned to = i == OSK_ACT_SHOUT ? OSK_BTN_EXT_R2 : vita[i], my = s_back ? mine[i] & ~OSK_BTN_CIRCLE : mine[i];
         bound |= mine[i];
         if (b & my) ob |= to;
@@ -78,10 +83,8 @@ void kes_play(unsigned *buttons, unsigned *pressed, const unsigned *mine, const 
     }
     if (s_back) op |= p & OSK_BTN_CIRCLE;
     b &= ~bound, p &= ~bound;
-    const unsigned down = kes_pad_has(OSK_BTN_EXT_L3) || !(mine[OSK_ACT_SNEAK] & OSK_BTN_EXT_L3) ? OSK_BTN_UP : OSK_BTN_DOWN; /* else no way to sneak */
+    const unsigned down = kes_pad_has(OSK_BTN_EXT_L3) || !(mine[OSK_ACT_SNEAK] & OSK_BTN_EXT_L3) ? mine[OSK_ACT_FAVORITES] & OSK_BTN_UP : OSK_BTN_DOWN; /* else no way to sneak */
     const unsigned view = kes_pad_has(OSK_BTN_EXT_R3) || !(mine[OSK_ACT_POV] & OSK_BTN_EXT_R3) ? 0 : OSK_BTN_LEFT; /* nor to change the view */
-    if (b & OSK_BTN_UP) ob |= OSK_BTN_UP;
-    if (p & OSK_BTN_UP) op |= OSK_BTN_UP;
     if (b & OSK_BTN_DOWN) ob |= down;
     if (p & OSK_BTN_DOWN) op |= down;
     if (view && !(b & OSK_BTN_SELECT)) ob |= b & view, op |= p & view;
@@ -90,7 +93,7 @@ void kes_play(unsigned *buttons, unsigned *pressed, const unsigned *mine, const 
         if (p & OSK_BTN_SELECT) back = 1;
         if (with) ob |= OSK_BTN_SELECT | with, op |= with, back = 2;
     } else {
-        if (back == 1) ob |= OSK_BTN_SELECT | OSK_BTN_TRIANGLE, op |= OSK_BTN_TRIANGLE;
+        if (back == 1 && waits) ob |= OSK_BTN_SELECT | OSK_BTN_TRIANGLE, op |= OSK_BTN_TRIANGLE;
         back = 0;
     }
     *buttons = ob, *pressed = op;
@@ -108,10 +111,10 @@ static const struct { unsigned button; const char *pic[2], *word[2]; } k_names[]
 static int name_of(unsigned button) {
     for (int i = 0; i < (int)(sizeof k_names / sizeof *k_names); i++)
         if (k_names[i].button & button) return i;
-    return 0;
+    return -1;
 }
-const char *kes_button_picture(unsigned button) { return k_names[name_of(button)].pic[kes_xbox()]; }
-const char *kes_button_word(unsigned button) { return k_names[name_of(button)].word[kes_xbox()]; }
+const char *kes_button_picture(unsigned button) { const int i = name_of(button); return i < 0 ? "UnknownKey" : k_names[i].pic[kes_xbox()]; } /* (the menu's empty key) */
+const char *kes_button_word(unsigned button) { const int i = name_of(button); return i < 0 ? NULL : k_names[i].word[kes_xbox()]; }
 const char *kes_control_word(const char *t, unsigned n) {
     static const struct { const char *name; unsigned button; } k[] = {
         {"Accept", OSK_BTN_CROSS}, {"Cancel", OSK_BTN_CIRCLE}, {"LeftEquip", OSK_BTN_L}, {"RightEquip", OSK_BTN_R}, {"ChargeItem", OSK_BTN_SELECT},

@@ -1,11 +1,5 @@
 /* actor/actor.c, before furn_use_for: the side somebody takes a seat from, and leaves it to: of those that are open the nearest with
  * room to stand. It was always the front, and who got up from a table stood in it. */
-/* How long he keeps it: a while (fSandboxDurationBase, 0.2 hours of the game's = 36 s, by fSandboxDurationMultFurniture, 3); on his round
- * as long as the point says, at its end for good. */
-static f32 kes_sits_for(Actor *a) {
-    if (!a->q_dir && a->kes_pack && a->kes_at) return a->kes_end ? 1e6f : a->kes_stay > 4.f ? a->kes_stay : 4.f;
-    return 72.f + 72.f * rng_f(&a->rng);
-}
 static struct { const Actor *a; const OskCollisionWorld *col; } s_side;
 static struct { u32 ref; f32 at; u8 marker, full; } s_side_seen[64]; /* what stands round a seat, looked up at most twice a minute */
 static const struct { u16 open; f32 right, ahead; } kSide[3] = {{OSK_FURN_ENTRY_FRONT, 0.f, 1.f}, {OSK_FURN_ENTRY_LEFT, -1.f, 0.f}, {OSK_FURN_ENTRY_RIGHT, 1.f, 0.f}};

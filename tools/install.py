@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import convert_all  # noqa: E402
 
 FORMAT = 2  # of what this port does in its own way; higher when a new version of it wants other files
+NEWER = {"moves": 1}  # steps that alone have changed since (moves: how creatures move, gait_clips.txt)
 MAIN_BYTES, WORK_BYTES = 3900 << 20, 450 << 20  # the data, and what the work takes besides
 
 
@@ -41,7 +42,7 @@ class Task:
         self.name, self.secs, self.cores, self.mb, self.needs = name, secs, cores, mb, needs.split()
         self.outs, self.kept, self.text = outs.split(), kept.split(), text
         self.stage = name.split(".")[0]
-        self.format = convert_all.STAGE_FORMAT.get(self.stage, 1) if self.stage in convert_all.STAGES else FORMAT
+        self.format = convert_all.STAGE_FORMAT.get(self.stage, 1) if self.stage in convert_all.STAGES else FORMAT + NEWER.get(name, 0)
 
 
 WORLDS = "world.tamriel world.worlds world.interiors"
@@ -69,7 +70,7 @@ TASKS = [Task(*x) for x in (
     ("actors.npc", 192, 4, 350, "anims records", "actors_npc.osk actors_npc_tex.osk", "People and creatures"),
     ("actors.static", 30, 2, 200, "records", "actors_static.osk actors_static_tex.osk", "Weapons and shields"),
     ("player", 30, 1, 200, "", "player_anims.osk player_skin.osk player_moves.osk arrows.osk bows.osk combatsnd.osk", "The player", "player_textures_referenced.txt"),
-    ("doors", 68, 1, 440, "variants", "doors.osk", "Doors", "doors_textures_needed.txt"),
+    ("doors", 68, 1, 440, "variants", "doors.osk picked.osk", "Doors", "doors_textures_needed.txt"),
     ("signs", 5, 1, 250, "doors " + WORLDS, "", "Signs that swing"),
     ("meshes", 583, 4, 370, WORLDS + " records env actors player doors", "meshes.osk textures.osk", "Models and textures of the world"),
     ("world2.tamriel", 18, 1, 920, "meshes world.tamriel", "world_tamriel.osk", "The world"),
@@ -84,10 +85,8 @@ TASKS = [Task(*x) for x in (
     ("wardrobe", 18, 2, 250, "records player chargen meshes " + ACTORS, "wardrobe.osk wardrobe_tex.osk", "Clothes and armour"),
     ("audio", 33, 4, 500, "", "sounds.osk music.osk voices.osk soundscape.osk", "Sounds and music"),
     ("effects", 4, 1, 150, "", "emittance.osk", "Light effects"),
-    ("effects.pal", 40, 1, 250, "", "effpal.osk", "Light effects", ".work/effects_pal/layers.txt"),
-    ("effects.parts", 35, 1, 460, "", "particles.osk particles_tex.osk", "Fire, smoke and magic", ".work/effects_parts/fx.txt"),
-    ("effects.magic", 22, 2, 350, "records anims meshes effects.parts", "magicfx.osk magicfx_tex.osk", "Fire, smoke and magic"),
-    ("effects.snow", 44, 1, 750, "meshes effects.pal " + WORLDS2, "snow.osk snow_tex.osk", "Snow"),
+    ("effects.magic", 57, 1, 460, "records anims meshes", "particles.osk particles_tex.osk magicfx.osk magicfx_tex.osk", "Fire, smoke and magic"),
+    ("effects.snow", 84, 1, 750, "meshes " + WORLDS2, "effpal.osk snow.osk snow_tex.osk", "Snow"),
     ("ui", 4, 1, 150, "", "hud.osk menus.osk racemenu.osk", "Menus"),
     ("ui.movies", 25, 1, 150, "", " ".join(m + e for m in convert_all.UI_MOVIES for e in (".oswf", ".oswz")) + " skillsky.osk map.osk", "Menus"),
     ("ui.items", 30, 1, 250, "variants meshes chargen " + ACTORS, "ui_records.osk menu_meshes.osk menu_textures.osk menu_lock.osk menu_lock_tex.osk menu_books.osk "
@@ -96,10 +95,13 @@ TASKS = [Task(*x) for x in (
     ("lodsnow", 13, 1, 250, "meshes lodblk", "lodsnow.osk", "Snow on the mountains"),
     ("occmesh", 12, 1, 400, "meshes variants", "occmesh.osk", "What hides what"),
     ("actorlod", 243, 4, 370, "player wardrobe " + ACTORS, "actorlod.osk", "People far away"),
-    ("atsolid", 10, 3, 400, "meshes env player wardrobe lodblk effects.parts effects.magic ui.items " + ACTORS, "atsolid.osk", "Leaves and grass"),
+    ("atsolid", 10, 3, 400, "meshes env player wardrobe lodblk effects.magic ui.items " + ACTORS, "atsolid.osk", "Leaves and grass"),
     ("textail", 6, 0, 100, "meshes actors.npc actors.static", "textures_tail.osk", "Textures"),
 )]
 BY_NAME = {t.name: t for t in TASKS}
+# Steps that are only some of what an upstream stage does in one go: which ones, counted as Converter.par gets them
+PARTS = {"anims": (0,), "anims.turn": (1,), "anims.more": (2, 3), "actors": (0,), "actors.npc": (1,), "actors.static": (2,), "effects": (0,), "effects.snow": (1,),
+         "effects.magic": (2,), "ui": (0, 1, 2), "ui.movies": (3, 4, 5, 6), "ui.items": (7, 8)}
 AFTER = {t.name: [u for u in TASKS if t.name in u.needs] for t in TASKS}
 WALL = 1000  # seconds all of it takes there
 
@@ -276,7 +278,7 @@ class State:
 
 
 def format_now():
-    return "%d.%d" % (FORMAT, sum(convert_all.STAGE_FORMAT.values()))
+    return "%d.%d" % (FORMAT, sum(convert_all.STAGE_FORMAT.values()) + sum(NEWER.values()))
 
 
 def size_of(path):
@@ -441,6 +443,17 @@ class Side(convert_all.Converter):
         super().__init__({"data": work.game, "out": work.data, "bin": BIN, "lists": os.path.join(ROOT, "tools", "oskc", "lists"), "view": "",
                           "ffmpeg": "", "lang": work.lang, "extra_voices": False, "threads": threads})
         self.work, self.task, self.log = work, task, log
+        self.parts = PARTS.get(task.name)
+
+    def par(self, *jobs):
+        """What upstream does at the same time is done one after the other: how much runs side by side is Work's to say. Of a stage that is
+        cut into steps only this step's part."""
+        parts, self.parts = self.parts, None
+        for job in [jobs[i] for i in parts] if parts else jobs:
+            job(self)
+
+    def scratch(self, name):
+        return super().scratch(self.task.name + "-" + name)  # (steps of one stage at the same time)
 
     def call(self, args, stdout=None):
         args = [str(a) for a in args]
@@ -475,7 +488,7 @@ class Side(convert_all.Converter):
         self.publish("mesh_variants.txt")
 
     WHICH = {"tamriel": ("world_tamriel.osk", "--world", "Tamriel", "--whole"), "interiors": ("interiors.osk", "--all-interiors"),
-             "worlds": ("worlds.osk", "--all-worlds", "--exclude-worlds", "CWTestHold,CWSiegeTestWorld,FXLightWorldSpace,Tamriel")}
+             "worlds": ("worlds.osk", "--all-worlds", "--exclude-worlds", "CWTestHold,CWSiegeTestWorld,FXLightWorldSpace,TestMeganWorld,Tamriel")}
 
     def first(self, which):
         """which models and textures the worlds want: their sizes are not known yet"""
@@ -511,7 +524,7 @@ class Side(convert_all.Converter):
         return [x for n in ("tamriel", "worlds", "interiors") for x in ("--walk", self.w + "/walk_" + n + ".txt")]
 
     def part_moves(self):
-        """killmoves.osk: getting up on Odahviing, for both; and the beat of a dragon's wing to its left and right"""
+        """killmoves.osk: getting up on Odahviing, for both; the beat of a dragon's wing to its left and right; how creatures move"""
         S = self.scratch("moves")
         a, man, dragon = "meshes/actors/", "meshes/actors/character/character assets/skeleton.hkx", "meshes/actors/dragon/character assets/skeleton.hkx"
         ride = a + "sharedkillmoves/human&dragon/paired_dragonmount.hkx"
@@ -520,6 +533,16 @@ class Side(convert_all.Converter):
             f.write("skeleton %s\nproject %s DragonProject.txt %sdragon\n" % (dragon, dragon, a))
             for side in "left", "right":
                 f.write("anim %s %sdragon/animations/ground_wingswipe%s.hkx\n" % (dragon, a, side))
+            for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gait_clips.txt")):  # how creatures move
+                if line[0] == "#":
+                    continue
+                kind, project, *clips = line.split()
+                bones = "%s%s/character assets/skeleton.hkx" % (a, kind)
+                f.write("skeleton %s\nproject %s %s.txt %s%s\n" % (bones, bones, project, a, kind))
+                for c in clips:
+                    path = "%s%s/animations/%s.hkx" % (a, kind, c.rstrip("*="))
+                    f.write("" if c[-1] == "=" else "anim %s %s\n" % (bones, path))
+                    f.write("mirrored %s %s\n" % (bones, path) if c[-1] in "*=" else "")
             f.write("paired |%s|%s|%scharacter/animations/killmoves/dragonmount.hkx\n" % (man, ride, a))
             f.write("paired 2_|%s|%s|%sdragon/animations/killmoves/2_dragonmount.hkx\n" % (dragon, ride, a))
         self.tool("osk-anim", "convert", self.data + "/Skyrim - Animations.bsa", S + "/pairs.osk", S + "/pairs.md", S + "/pairs.txt")
@@ -561,7 +584,9 @@ class Work:
             if self.ending:
                 return -signal.SIGTERM
             t = time.time()
-            p = subprocess.Popen(args, stdout=out, stderr=err, stdin=subprocess.DEVNULL)
+            # its threads (oskc/util.cpp): what runs side by side shares the cores, and each more of them takes memory
+            env = None if self.pc and not self.threads else dict(os.environ, OSKC_JOBS=str(max(1, min(self.cores, self.threads or self.cores, int(task.cores)))))
+            p = subprocess.Popen(args, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env)
             self.children.add(p)
         try:  # what the longest chain of steps waits for goes first
             os.setpriority(os.PRIO_PROCESS, p.pid, min(19, os.getpriority(os.PRIO_PROCESS, 0) + self.running.get(task.name, (0, 0))[1]))
@@ -601,8 +626,8 @@ class Work:
         with open(path, "w", encoding="utf-8", errors="replace", newline="\n") as log:
             try:
                 c = Side(self, task, log)
-                part = "part_" + task.name.replace(".", "_")
-                (getattr(c, part) if "." in task.name or task.stage not in convert_all.STAGES else getattr(c, "stage_" + task.name))()
+                mine = task.stage not in convert_all.STAGES or "." in task.name and task.name not in PARTS
+                getattr(c, "part_" + task.name.replace(".", "_") if mine else "stage_" + task.stage)()
                 for f in task.outs + task.kept:
                     if size_of(os.path.join(self.data, f)) <= 0:
                         log.write("%s is missing\n" % f)
@@ -615,6 +640,9 @@ class Work:
             except BaseException as e:
                 log.write("%s: %s\n" % (type(e).__name__, e))
                 rc = -signal.SIGKILL if isinstance(e, MemoryError) else 1
+        for d in os.listdir(os.path.join(self.data, ".work")):
+            if d.startswith(task.name + "-"):
+                shutil.rmtree(os.path.join(self.data, ".work", d), ignore_errors=True)
         over.put((task, rc, path))
 
     def pick(self, room):

@@ -1,5 +1,4 @@
-/* What the player chose in Journal > System > Settings > Display: how good the picture is, how many there are in a second at most, and
- * if their number stands on the screen. Kept in data/graphics.txt (kes_quality.c). A line in settings.sh (KES_AA, KES_SIZE, KES_LEAST,
+/* What the player chose in Journal > System > Settings > Performance: how good the picture is, and how many there are in a second at most. Kept in data/graphics.txt (kes_quality.c). A line in settings.sh (KES_AA, KES_SIZE, KES_LEAST,
  * KES_SHADOW) goes before what belongs to the level; KES_FPS is what counts until something is chosen in the menu. */
 #ifndef KES_QUALITY_H
 #define KES_QUALITY_H
@@ -8,7 +7,7 @@ extern "C" {
 #endif
 #define KES_LEVELS 20 /* 0 .. 20 */
 #define KES_LEVEL 10  /* as the port is without a choice */
-#define KES_CAP_AUTO 0  /* 40, and 30 where the handheld cannot come near that */
+#define KES_CAP_AUTO 0  /* 40; 60 where there is time with nothing left out, 30 where the handheld cannot come near 40 (kes_smooth.c) */
 #define KES_CAP_NONE -1 /* a picture goes up as soon as it is done */
 int kes_level(void);
 void kes_level_set(int level);
@@ -16,9 +15,6 @@ int kes_cap(void); /* KES_CAP_*, 30, 40 or 60 */
 void kes_cap_set(int cap);
 int kes_cap_row(void); /* in the menu: Automatic, 30, 40, 60, Unlimited */
 void kes_cap_row_set(int row);
-int kes_rate_shown(void);
-void kes_rate_show(int on);
-const char *kes_rate_text(void); /* "38 FPS", NULL: not to be shown */
 
 struct OskQuality;
 int kes_quality_key(int mode);          /* another number after each change; mode: the engine's own setting, for who has chosen nothing here */
@@ -32,7 +28,6 @@ float kes_quality_low(void);            /* 0 from the middle up .. 1 at the lowe
 /* gxm_gles.c */
 void kes_fps_again(void); /* another cap */
 int kes_free(void); /* there is none */
-float kes_fps_now(void);  /* pictures in the last second */
 #ifdef __cplusplus
 }
 #endif

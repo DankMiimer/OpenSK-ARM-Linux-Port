@@ -41,11 +41,6 @@ unsigned kes_shadow_res(void) {
     }
     return res;
 }
-unsigned kes_shadow_gap(void) {
-    static int gap = -1;
-    if (gap < 0) gap = kes_env("KES_SHADOW_GAP", 0), gap = gap < 0 ? 0 : gap > 30 ? 30 : gap;
-    return gap ? (unsigned)gap : kes_cull_px() > 30.f || kes_quality_low() > 0.55f ? 2u : 1u; /* every second picture where time is short */
-}
 float kes_shine_px(void) { const float px = 2.5f * kes_cull_px(), least = 3.f + 7.f * kes_quality_low(); return px > least ? px : least; } /* 3: the engine's own limit */
 
 /* KES_BANDS="600,1500,4000": where the bands of kes_band end, at most 7; 0: none, the Vita's order */

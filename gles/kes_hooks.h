@@ -13,10 +13,10 @@ float kes_cull_lod(void); /* how much simpler things in the distance are, 1 to 5
 float kes_shine_px(void); /* what is smaller mirrors nothing */
 unsigned kes_shadow_res(void); /* the shadow map's width: KES_SHADOW, or by how much memory there is */
 void kes_no_room(unsigned bytes); /* for a picture of the interface: says so in the log */
-unsigned kes_shadow_gap(void); /* pictures from one drawing of people's shadows to the next */
 int kes_soft(void); /* can a program read the depth drawn so far? (gxm_gles.c) */
 float kes_cull_px(void); /* what is smaller than this and far away is left out (gfx_governor.h) */
-void kes_world_done(void); /* the world is drawn, now come the texts and menus (gxm_gles.c) */
+void kes_world_done(void); /* the world is drawn, and somebody will read it (gxm_gles.c) */
+void kes_world_texts(void); /* the world is drawn, now come the texts and menus */
 int kes_read_image(const void *surf, unsigned w, unsigned h, void *dst); /* read back a small render target (save thumbnail) */
 int kes_is_etc2(void); /* textures in .osk paks are ETC2 rather than BC/DXT */
 void kes_still(const void *p, unsigned size); /* a mesh's indices, which stay as they are (gxm_gles.c) */

@@ -63,12 +63,16 @@ static pthread_cond_t s_done = PTHREAD_COND_INITIALIZER; /* for everybody: somet
 static pthread_t s_thread, s_fence_thread, s_show_thread;
 static int s_running;
 
+static __thread int s_game; /* this is the thread that hands the pictures in */
+static u32 s_game_idle; /* microseconds it has waited for them (kes_smooth.c) */
 static void wait_done(int ms) { /* with s_lock held */
+    const u64 t0 = s_game ? kes_time_us() : 0;
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     t.tv_nsec += (long)ms * 1000000;
     t.tv_sec += t.tv_nsec / 1000000000, t.tv_nsec %= 1000000000;
     pthread_cond_timedwait(&s_done, &s_lock, &t);
+    if (s_game) __atomic_fetch_add(&s_game_idle, (u32)(kes_time_us() - t0), __ATOMIC_RELAXED);
 }
 
 /* ---- memory blocks ------------------------------------------------------------------------------------------------------- */
@@ -641,9 +645,11 @@ static GLuint image_fbo(Image *m, int depth) {
 }
 
 /* The world drawn smaller. Where the graphics chip has no time for the whole picture, the world is drawn with fewer pixels and made as
- * large as the screen before the texts and menus are drawn over it, at full size (OP_WORLD, screen.py). How large: kes_smooth.c. */
+ * large as the screen before the texts and menus are drawn over it, at full size (OP_WORLD, screen.py). How large: kes_smooth.c.
+ * Or with more, where the screen has more than the engine's picture and there is time: then the texts are drawn into the large one as
+ * well, and that is what is shown. */
 static int s_size = 100; /* percent of the width and the height */
-static Image s_low[4];
+static Image s_low[8];
 static u32 s_world_draws; /* in the last picture's scene; few: a menu, or nothing to save */
 static u32 s_draws_before;
 #define FEW 60u
@@ -657,17 +663,17 @@ static Image *low_of(const Image *of, int size) {
     const u32 w = ((u32)of->w * (u32)size / 100u + 4u) & ~7u, h = ((u32)of->h * (u32)size / 100u + 4u) & ~7u;
     static u32 turn;
     Image *m = NULL;
-    for (int i = 0; i < 4 && !m; i++)
+    for (int i = 0; i < 8 && !m; i++)
         if (s_low[i].used && s_low[i].w == w && s_low[i].h == h) return &s_low[i];
         else if (!s_low[i].used) m = &s_low[i];
-    if (!m) low_drop(m = &s_low[turn++ & 3u]);
+    if (!m) low_drop(m = &s_low[turn++ & 7u]);
     m->w = m->row = (u16)w, m->h = (u16)h, m->used = 1;
     glGenTextures(1, &m->tex);
     bind_scratch(GL_TEXTURE_2D, m->tex);
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, (GLsizei)w, (GLsizei)h);
     return m;
 }
-static Image *low_for(const Image *of) { return s_size >= 100 || s_world_draws < FEW ? NULL : low_of(of, s_size); }
+static Image *low_for(const Image *of) { return s_size == 100 || s_world_draws < FEW ? NULL : low_of(of, s_size); }
 
 /* ---- DXT blocks, for the few textures the converter leaves alone ---- */
 static void bc_colours(const u8 *b, int four, u8 c[4][4]) {
@@ -1576,11 +1582,12 @@ static void scene_begin(const u32 *w) {
 }
 
 static GLuint s_grow, s_grow_vao, s_blit_sampler;
-static void world_done(void) { /* what comes now is drawn over the world, with all the pixels there are */
+static void world_done(int texts) { /* what comes now is drawn over the world, with all the pixels there are; texts: and nobody reads the picture any more */
     if (C.img && C.depth) s_world_draws = kes_st.draws - s_draws_before;
     if (!C.img || !C.low) return;
     Image *m = C.img, *low = C.low;
     const GLenum d[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT}, c = GL_COLOR_ATTACHMENT0;
+    if (texts && !C.keep && low->w > m->w) return;
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, d);
     C.low = m->low = NULL, C.depth = 0;
     if (!s_grow) {
@@ -1611,7 +1618,7 @@ static void world_done(void) { /* what comes now is drawn over the world, with a
 
 static void scene_end(void) {
     if (!C.img) return;
-    if (C.keep) world_done();
+    if (C.keep) world_done(0);
     if (C.keep && !C.img->f16) { /* the renderer is about to read this picture itself (the menus' backdrop) */
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glPixelStorei(GL_PACK_ROW_LENGTH, C.img->row);
@@ -2004,8 +2011,6 @@ static void light_take(u32 w, u32 h) { /* no width: nothing to see, but every pi
     L.of[k] = L.ask, L.of[k].there = 1; /* the buffer is coherent: the picture's fence is all it takes */
 }
 static u64 s_busy; /* the kes thread has worked since then */
-static volatile float s_fps_now;
-float kes_fps_now(void) { return s_fps_now; }
 static void swap(void) {
     kes_gl_wait(!kes_free());
     const u64 t0 = kes_time_us();
@@ -2020,12 +2025,6 @@ static void swap(void) {
     pthread_cond_broadcast(&s_done);
     pthread_mutex_unlock(&s_lock);
     late_note(kes_fps() < 60 && !kes_free() ? kes_vsync_time(up) : t1);
-    {
-        static u64 from;
-        static u32 n;
-        if (t1 - from > 2000000u) from = t1, n = 0; /* a place was loaded */
-        else if (++n && t1 - from >= 500000u) s_fps_now = (float)n * 1e6f / (float)(t1 - from), from = t1, n = 0;
-    }
     kes_st.frames++, kes_st.swap_us += (u32)(t1 - t0);
     s_time.spent -= t1 - t0 /* taken off again when the batch is counted */, s_time.shown = t1, s_time.fetched = 0;
 }
@@ -2056,12 +2055,12 @@ static void targets_ahead(const Image *shown, int sizes) {
     const int smooth = s_smooth;
     if (++pictures < 8u) return; /* until then not all that are shown are there */
     for (u32 i = 0; sizes && kes_size(i); i++)
-        if (kes_size(i) < 100) low_of(shown, kes_size(i));
-    for (u32 k = 0; k < 2u * (4u + IMAGES); k++) {
-        Image *m = k < 8u ? &s_low[k >> 1] : &s_img[(k >> 1) - 4u];
+        if (kes_size(i) != 100) low_of(shown, kes_size(i));
+    for (u32 k = 0; k < 2u * (8u + IMAGES); k++) {
+        Image *m = k < 16u ? &s_low[k >> 1] : &s_img[(k >> 1) - 8u];
         const int plain = (int)(k & 1u);
         if (!m->used || m->ahead[plain] >= AHEAD) continue;
-        if (m->f16 ? !plain || !m->shaded : (!s_aa_auto && plain == smooth) || (k >= 8u && (m->w != shown->w || m->h != shown->h))) continue;
+        if (m->f16 ? !plain || !m->shaded : (!s_aa_auto && plain == smooth) || (k >= 16u && (m->w != shown->w || m->h != shown->h))) continue;
         const GLenum a[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
         m->ahead[plain]++;
         s_smooth = !plain;
@@ -2205,23 +2204,32 @@ static void first_start(void) {
     printf("kes: %u programs built in %u s\n", atomic_load(&s_first_done), (u32)((kes_time_us() - t0) / 1000000u));
 }
 
+int kes_over(void) {
+    int sw, sh;
+    kes_gl_size(&sw, &sh);
+    if (!U.w || !U.h || sw <= 0 || sh <= 0) return 100;
+    const int turn = kes_env("KES_ROTATE", sh > sw ? 90 : 0) / 90 & 1, pw = turn ? sh : sw, ph = turn ? sw : sh;
+    const int a = pw * 100 / (int)U.w, b = ph * 100 / (int)U.h, k = a < b ? a : b;
+    return k < 112 ? 100 : k > 200 ? 200 : k; /* a little more is not seen */
+}
+
 static void present(const u32 *w) { /* address, width, height */
     static int every = -1;
     if (every < 0) every = kes_env("KES_STATS", 0);
     const int slow = kes_env("KES_SLOW", 0);
     static int own = -1, aa_own;
-    if (own < 0) own = kes_env("KES_SIZE", 0), own = own > 100 ? 100 : own > 0 && own < 40 ? 40 : own, aa_own = !s_aa || !s_aa_auto, s_size = own ? own : 100;
+    if (own < 0) own = kes_env("KES_SIZE", 0), own = own > 200 ? 200 : own > 0 && own < 40 ? 40 : own, aa_own = !s_aa || !s_aa_auto, s_size = own ? own : 100;
     int size = own;
     {
         int most, least;
         kes_quality_sizes(&most, &least);
-        if (!own && most == least) s_size = size = most;
+        if (!own && most == least && (most != 100 || kes_over() == 100)) s_size = size = most;
         if (!aa_own) s_aa_auto = kes_quality_edges() == 1, s_smooth = s_aa_auto ? s_smooth : kes_quality_edges() == 2;
     }
     const int asks = s_aa_auto || !size || kes_cap() == KES_CAP_AUTO;
     if (every > 0 || asks) fence_put((Fence){0}); /* what comes now can have to wait for the screen: not counted */
     if ((s_late_asks = asks)) {
-        const KesLook l = kes_smooth(__atomic_load_n(&s_gpu_us, __ATOMIC_RELAXED), kes_time_us(), s_late_is, s_aa_auto, !size);
+        const KesLook l = kes_smooth(__atomic_load_n(&s_gpu_us, __ATOMIC_RELAXED), kes_time_us(), s_late_is, s_aa_auto, !size, (int)(s64)s_time.last, __atomic_load_n(&s_game_idle, __ATOMIC_RELAXED));
         s_late_is = 0;
         s_late_hold = l.hold;
         if (l.fps && l.fps != kes_fps()) s_fps = l.fps, s_late_new = 1, printf("kes: from here %d pictures a second\n", l.fps);
@@ -2333,7 +2341,7 @@ static void play(const u32 *w, u32 op) {
         if (C.clip[0]) depth_piece();
         break;
     case OP_STATE: memcpy(&C.fixed, w, sizeof C.fixed); break;
-    case OP_WORLD: world_done(); break;
+    case OP_WORLD: world_done((int)w[0]); break;
     default: break;
     }
 }
@@ -2455,7 +2463,11 @@ int sceGxmInitialize(const SceGxmInitializeParams *p) {
     if (s_callback_size > sizeof s_show[0].data) return SCE_GXM_ERROR_INVALID_VALUE;
     s_show_max = p->displayQueueMaxPendingCount ? p->displayQueueMaxPendingCount : 1u;
     struct stat st;
-    s_etc2 = stat("ux0:data/opensk/etc2.txt", &st) == 0;
+    char kind[300] = "ux0:data/opensk/";
+    FILE *root = fopen("ux0:data/opensk/data_root.txt", "r"); /* (the paks are in another folder: main_vita.c) */
+    if (root) { if (fscanf(root, " %255[^\r\n]", kind) != 1) strcpy(kind, "ux0:data/opensk/"); fclose(root); }
+    strcat(kind, "etc2.txt");
+    s_etc2 = stat(kind, &st) == 0;
     snprintf(s_shot_path, sizeof s_shot_path, "%s", getenv("KES_SHOT") ? getenv("KES_SHOT") : "/tmp/opensk.ppm");
     if (getenv("KES_SHOT")) signal(SIGUSR1, shot_signal);
     if (getenv("KES_CACHE")) mkdir(getenv("KES_CACHE"), 0755), learned_read();
@@ -2607,6 +2619,7 @@ int sceGxmSyncObjectDestroy(SceGxmSyncObject *s) { free(s); return 0; }
 
 int sceGxmDisplayQueueAddEntry(SceGxmSyncObject *old, SceGxmSyncObject *now, const void *data) {
     (void)old;
+    s_game = 1;
     publish();
     pthread_mutex_lock(&s_lock);
     while (s_show_w - s_show_r >= s_show_max && s_running) wait_done(20);
@@ -2670,7 +2683,8 @@ int sceGxmEndScene(SceGxmContext *ctx, const SceGxmNotification *v, const SceGxm
     return 0;
 }
 
-void kes_world_done(void) { emit(OP_WORLD, 0); }
+void kes_world_done(void) { *emit(OP_WORLD, 1) = 0; }
+void kes_world_texts(void) { *emit(OP_WORLD, 1) = 1; }
 
 typedef struct ReadAsk { u32 addr, w, h; void *dst; int ok; } ReadAsk;
 static void image_read_cb(void *arg) {

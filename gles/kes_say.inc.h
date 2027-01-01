@@ -1,4 +1,4 @@
-/* The end of app/app.c: what people say to what goes on about them, the player's own voice, the law among friends, somebody else's
+/* The end of app/app.c: what people say to what goes on about them, the law among friends, somebody else's
  * house after hours, the guards who come for a wanted player, and who is walked into makes room. The game has lines for all of this
  * (DIAL subtypes); the engine asked for few of them, and for four by names the game does not have. */
 int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on); /* dialogue.c: osk_dialogue_bark, about somebody else than the player */
@@ -14,11 +14,11 @@ int kes_knocked(void);                                      /* app_physics.c: so
 #define KS_PURSUE_S 8.f    /* [ASSUMED] out of a guard's sight as long: he gives up */
 enum { KS_ASIDE = 4 };
 static struct {
-    f32 clock, own_at, breath_at, sprint, dive;      /* his own voice */
+    f32 clock;
     f32 remark_at, knock_at, lock_at, look_at, pick; /* others about what he does */
     u32 action;
     f32 action_t;
-    u8 dying, zoom, carries;
+    u8 carries;
     f32 fight_t, fight[3];                           /* a fight somewhere about: when it was last seen, and where */
     struct { u32 ref; f32 until; } aside[KS_ASIDE];
     u32 guard;                                       /* who comes for him */
@@ -45,10 +45,10 @@ static int kes_about(u32 i) { /* somebody at peace, awake, in no scene */
     return !(osk_actors_get_loaded(ref, &as) && as.rests == 2);
 }
 static int kes_sees(u32 i) { /* he knows where the player is, and nothing is between them */
-    u32 ref = CB.cap_ref[i];
+    const u32 ref = CB.cap_ref[i];
     const f32 eye[3] = {CB.caps[i].feet[0], CB.caps[i].feet[1], CB.caps[i].feet[2] + CB.caps[i].height * 0.85f};
     const f32 peye[3] = {A.player.pos[0], A.player.pos[1], A.player.pos[2] + 96.f};
-    return app_detects_player(ref) && kes_los((void *)&ref, eye, peye);
+    return app_detects_player(ref) && app_stealth_los(NULL, eye, peye);
 }
 /* What he is about can wait: his package has him stand, wander or walk his round, not ride, lie bound or the like. */
 static int kes_can_go(u32 ref) {
@@ -89,56 +89,17 @@ static void kes_comment(u32 what, f32 reach, u32 most) { /* not twice within fCo
     if (kes_remark(what, reach, most, 0)) KS.remark_at = CB.clock + KS_REMARK_S;
 }
 
-/* ---- the player's own voice */
-static int kes_own(u32 what, f32 rest) {
-    if (beast_on() || cb_quiet()) return 0;
-    if (!osk_dialogue_bark(0x14u, what, 1)) return 0;
-    if (KS.own_at < CB.clock + rest) KS.own_at = CB.clock + rest;
-    return 1;
-}
-static void kes_struck(f32 damage, int blocked) { /* a blow or an arrow */
-    if ((damage <= 0.f && !blocked) || CB.pc.dead || CB.clock < KS.own_at) return;
-    kes_own(blocked ? OSK_FOURCC('B', 'L', 'O', 'C') : OSK_FOURCC('H', 'I', 'T', '_'), 0.6f + 0.8f * cb_rand());
-}
-static void kes_own_voice(f32 dt) {
+/* ---- his weapon among people at peace (his own cries: app_cries.inc.h) */
+static void kes_acts(void) {
     const u32 a = CB.pc.action;
     const int begun = a != KS.action || CB.pc.action_t < KS.action_t;
-    const int armed = CB.weapon_form != 0;
     KS.action = a, KS.action_t = CB.pc.action_t;
-    if (CB.pc.dead) {
-        if (KS.dying && osk_dialogue_bark(0x14u, OSK_FOURCC('D', 'E', 'T', 'H'), 1)) KS.dying = 0;
-        return;
-    }
-    KS.dying = 1;
-    if (begun) switch (a) {
-        case OSK_BODY_ACT_POWER: kes_own(OSK_FOURCC('P', 'O', 'A', 'T'), 0.8f); /* fallthrough */
-        case OSK_BODY_ACT_ATTACK_R: case OSK_BODY_ACT_ATTACK_L: if (armed) kes_comment(OSK_FOURCC('S', 'W', 'M', 'W'), 400.f, 1); break;
-        case OSK_BODY_ACT_BASH: case OSK_BODY_ACT_BASH_POWER: kes_own(OSK_FOURCC('B', 'A', 'S', 'H'), 0.8f); break;
-        case OSK_BODY_ACT_BOW_LOOSE: kes_comment(OSK_FOURCC('F', 'I', 'W', 'E'), 600.f, 1); break;
-        default: break;
-    }
-    if ((CB.pc.eagle_zoom != 0) != KS.zoom) KS.zoom = CB.pc.eagle_zoom != 0, kes_own(KS.zoom ? OSK_FOURCC('E', 'N', 'B', 'Z') : OSK_FOURCC('E', 'X', 'B', 'Z'), 0.f);
-    /* he breathes hard as he runs, the harder the less he has left; and when he has none */
-    if (A.player.sprinting && !s_mount.active && !beast_on()) {
-        KS.sprint += dt;
-        if (KS.sprint > 1.f && CB.clock >= KS.breath_at && !osk_dialogue_speaking(0x14u) && osk_dialogue_bark(0x14u, OSK_FOURCC('B', 'R', 'E', 'A'), 0)) KS.breath_at = CB.clock + 0.5f;
-    } else if (KS.sprint > 0.f) {
-        if (KS.sprint > 1.f && osk_av_fraction(&CB.pc.av, OSK_AV_STAMINA) < 0.05f) kes_own(OSK_FOURCC('O', 'U', 'T', 'B'), 0.f);
-        KS.sprint = 0.f;
-    }
-    if (A.player.underwater) KS.dive += dt;
-    else {
-        if (KS.dive > 5.f && !A.player.waterbreathing) kes_own(OSK_FOURCC('L', 'W', 'B', 'S'), 0.f); /* [ASSUMED] fActorLeaveWaterBreathTimer */
-        KS.dive = 0.f;
-    }
+    if (CB.pc.dead || !begun) return;
+    if ((a == OSK_BODY_ACT_ATTACK_R || a == OSK_BODY_ACT_ATTACK_L || a == OSK_BODY_ACT_POWER) && CB.weapon_form) kes_comment(OSK_FOURCC('S', 'W', 'M', 'W'), 400.f, 1);
+    else if (a == OSK_BODY_ACT_BOW_LOOSE) kes_comment(OSK_FOURCC('F', 'I', 'W', 'E'), 600.f, 1);
 }
 
 /* ---- fights: who strikes hard, who catches a blow, who looks on */
-static u32 kes_swing(u32 ref) { /* what goes with the blow somebody strikes */
-    OskActorCombatInfo ci;
-    if (!osk_actors_combat_info(ref, &ci)) return OSK_FOURCC('A', 'T', 'C', 'K');
-    return ci.tactic == OSK_TACTIC_POWER_ATTACK ? OSK_FOURCC('P', 'O', 'A', 'T') : ci.tactic == OSK_TACTIC_BASH ? OSK_FOURCC('B', 'A', 'S', 'H') : OSK_FOURCC('A', 'T', 'C', 'K');
-}
 static u32 kes_idle_word(u32 i) { /* with a fight in sight nobody talks of the weather */
     const OskCombatant *c = osk_combatant_get(CB.cap_ref[i]);
     const int looks_on = KS.fight_t > 0.f && CB.clock - KS.fight_t < 4.f && c && !(c->flags & OSK_CBT_F_HOSTILE) && kes_off(i, KS.fight) < KS_SEEN &&
@@ -444,7 +405,7 @@ static void kes_say_frame(f32 dt) {
     if (CB.clock < KS.clock) memset(&KS, 0, sizeof KS), memset(&KH, 0, sizeof KH); /* another game */
     KS.clock = CB.clock;
     kes_on_body = kes_body_found;
-    kes_own_voice(dt);
+    kes_acts();
     kes_aside_frame();
     kes_trespass_frame(dt);
     kes_guard_frame(dt);

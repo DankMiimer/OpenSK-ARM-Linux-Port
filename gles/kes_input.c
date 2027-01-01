@@ -59,6 +59,7 @@ static int pad_watch(void *user, SDL_Event *ev) {
 /* SDL turns the signals that end a program into an event; here they end it, at the next look at the buttons */
 static void on_quit(int sig) { if (s_quit++) _exit(128 + sig); }
 
+void osk_input_touch(u32 wanted) { (void)wanted; } /* halves of a touchscreen as buttons: none here */
 void osk_input_set_deadzone(f32 d) { s_deadzone = d < 0 ? 0 : d > 0.9f ? 0.9f : d; }
 
 static void pad_open(void) {

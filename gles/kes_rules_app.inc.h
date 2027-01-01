@@ -1,19 +1,6 @@
-/* The end of app/app.c: SetScale, racks, traps that burn, feeding, the ride on Odahviing (kes_rules.inc.h). */
+/* The end of app/app.c: SetScale, traps that burn, feeding, the ride on Odahviing (kes_rules.inc.h). */
 f32 kes_script_scale(const OskQuestSys *qs, u32 ref);
-void kes_racks(OskQuestSys *qs, int (*gone)(u32 ref));
-void kes_racks_mend(OskQuestSys *qs, u32 (*rack_at)(const f32 pos[3], int (*is)(u32 base)));
-void kes_racks_fresh(void);
 void kes_actor_scale(u32 ref, f32 scale);
-static u32 rack_at(const f32 pos[3], int (*is)(u32 base)) {
-    const OskWorldCell *cells[64];
-    const u32 nc = osk_world_ready_cells(cells, 64);
-    for (u32 i = 0; i < nc; i++)
-        for (u32 k = 0; k < cells[i]->ref_count; k++) {
-            const OskCellRef *r = &cells[i]->refs[k];
-            if (fabsf(r->world[3] - pos[0]) + fabsf(r->world[7] - pos[1]) + fabsf(r->world[11] - pos[2]) < 0.2f && is(r->base_form_id)) return r->form_id;
-        }
-    return 0;
-}
 static void kes_rules_frame(f32 dt) {
     static f32 in;
     OskQuestSys *qs = osk_quest_app_sys();
@@ -26,12 +13,7 @@ static void kes_rules_frame(f32 dt) {
         const f32 s = kes_script_scale(qs, as[i].ref_id);
         if (s > 0.f) kes_actor_scale(as[i].ref_id, s);
     }
-    kes_racks(qs, app_thing_gone);
-    kes_racks_mend(qs, rack_at);
 }
-
-/* What scripts dress people in (kes_outfit.inc.h): at the next chance. */
-void kes_dress_later(u32 ref) { dress_later(ref); }
 
 static void kes_mount_end(void);
 static int kes_mount_begin(u32 dragon);
@@ -128,7 +110,7 @@ extern void (*const kes_on_break)(u32 ref, u32 base, u32 stage);
 void (*const kes_on_break)(u32 ref, u32 base, u32 stage) = kes_broken;
 /* He drinks from a sleeper or eats of the dead (IdleVampireBedLeft.., IdleCannibalFeedStanding, -Crouching: 41 units up is a table). */
 static struct { char name[40]; int way; f32 t, len, wait, at[3], from[3], turn, turned, head[3]; u8 on, own_eyes, bed; } KI;
-static void kes_scenes_reset(void) { kes_racks_fresh(); memset(&KI, 0, sizeof KI); kes_mount_end(); }
+static void kes_scenes_reset(void) { memset(&KI, 0, sizeof KI); kes_mount_end(); }
 
 /* Up on Odahviing's neck and away with him, to Skuldafn (MQ303 55: IDLE GroundMountDragon, 15 seconds; then the script puts the player there).
  * The dragon stays where it is, the player steps to its shoulder. The clip carries both off, their places stay. */

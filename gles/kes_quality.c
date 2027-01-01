@@ -13,7 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static int s_level = -1, s_cap, s_cap_chosen, s_show, s_mode;
+static int s_level = -1, s_cap, s_cap_chosen, s_mode;
 
 static const char *file(void) {
     static char path[512];
@@ -30,7 +30,7 @@ static void know(void) {
     char word[16] = "", line[64];
     FILE *f = fopen(file(), "r");
     while (f && fgets(line, sizeof line, f)) {
-        sscanf(line, "quality %d", &level), sscanf(line, "limit %15s", word), sscanf(line, "rate %d", &s_show);
+        sscanf(line, "quality %d", &level), sscanf(line, "limit %15s", word);
     }
     if (f) fclose(f);
     s_level = level >= 0 && level <= KES_LEVELS ? level : KES_LEVEL;
@@ -48,7 +48,6 @@ static void keep(void) {
     if (!f) return;
     fprintf(f, "quality %d\n", s_level);
     if (s_cap_chosen) fprintf(f, "limit %s\n", k_caps[kes_cap_row()].word);
-    fprintf(f, "rate %d\n", s_show);
     fclose(f);
 }
 
@@ -71,17 +70,6 @@ int kes_cap_row(void) {
     return 0;
 }
 void kes_cap_row_set(int row) { kes_cap_set(k_caps[row < 0 ? 0 : row >= CAPS ? CAPS - 1 : row].cap); }
-int kes_rate_shown(void) { return know(), s_show; }
-void kes_rate_show(int on) {
-    if (kes_rate_shown() != !!on) s_show = !!on, keep();
-}
-const char *kes_rate_text(void) {
-    static char text[24];
-    if (!kes_rate_shown()) return NULL;
-    snprintf(text, sizeof text, "%.0f FPS", (double)kes_fps_now());
-    return text;
-}
-
 int kes_quality_key(int mode) { /* "Visuals" and "Battery" were rows of the menu before: 30 pictures, and seen farther */
     know();
     if (s_mode >= 0 && mode != s_mode) {
@@ -95,10 +83,12 @@ int kes_quality_key(int mode) { /* "Visuals" and "Battery" were rows of the menu
 /* 96 is the engine's own number. Its preset "visuals" gives 56 of them to the world, which takes some more for a while, and then there
  * was no room left for the pictures of a menu. */
 #define POOL 128u
+#define POOL_LARGE 192u /* from 3 GB on */
 unsigned kes_quality_pool(void) {
     static unsigned mb;
     if (!mb) {
-        const int want = kes_env("KES_POOL", (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGESIZE) > 1.4e9 ? (int)POOL : 96);
+        const double all = (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGESIZE);
+        const int want = kes_env("KES_POOL", all > 2.6e9 ? (int)POOL_LARGE : all > 1.4e9 ? (int)POOL : 96);
         mb = want < 96 ? 96u : want > 192 ? 192u : (unsigned)want;
     }
     return mb;
@@ -112,6 +102,8 @@ void kes_quality(OskQuality *q) {
     const int d = kes_level() - KES_LEVEL;
     const float high = d > 0 ? (float)d / (float)(KES_LEVELS - KES_LEVEL) : 0.f;
     s_k = d < 0 ? kes_quality_low() : high;
+    const u32 much = kes_quality_pool() >= POOL_LARGE ? 72u : 0u; /* more that was seen stays there; as much again is left for the menus */
+    if (d >= 0 && q->extra_mem_mb < much) q->extra_mem_mb = much;
     if (!d) return;
     snprintf(q->name, sizeof q->name, "level %d", kes_level());
     if (d < 0) {
@@ -142,6 +134,7 @@ void kes_quality(OskQuality *q) {
     if (high >= 0.95f) q->nm_lod_px = 0.f;
     q->lodblk_px = 24.f, to(&q->lodblk_px, v.lodblk_px); /* 0 means 24: OSK_LODBLK_PX */
     q->extra_mem_mb = (u32)((f32)v.extra_mem_mb * high + 0.5f);
+    if (q->extra_mem_mb < much) q->extra_mem_mb = much;
     if (kes_quality_pool() < POOL && q->extra_mem_mb > 24u) q->extra_mem_mb = 24u; /* the menus' pictures live there as well */
     if (high >= 0.4f) q->detail_radius = v.detail_radius, q->terrain_radius = v.terrain_radius, q->point_lights_max = v.point_lights_max;
     if (high >= 0.6f) q->shadows_far = v.shadows_far;

@@ -34,7 +34,7 @@ def change(name, changes):
 shutil.copy(oskc / "main_hud.cpp", oskc / "main_hudplain.cpp")
 shutil.copy(oskc / "swf_pak.inc", oskc / "swf_pak_plain.inc")
 change("main_hudplain.cpp", (('#include "swf_pak.inc"', '#include "swf_pak_plain.inc"'),))
-change("../../scripts/convert_all.py", (('self.t("osk-hud"), "bake-menus"', 'self.t("osk-hudplain"), "bake-menus"'),))
+change("../../scripts/convert_all.py", (('one("menus.osk", "osk-hud", "bake-menus"', 'one("menus.osk", "osk-hudplain", "bake-menus"'),))
 
 change("main_hud.cpp", ((' if (n.rfind("PS3_", 0) != 0) continue;', ' if (n.rfind("PS3_", 0) != 0 && n.rfind("360_", 0) != 0) continue;'),
              ('"PS3_LB", "PS3_RB"}) rm_button', '"PS3_LB", "PS3_RB", "360_X", "360_B", "360_A", "360_LT", "360_RT"}) rm_button'),
@@ -177,7 +177,6 @@ change("collision.cpp", (("            skin_ = std::max(skin_, r.f32_() * kHavok
 
     void shape_(s32 b, const M34 &m, int depth) {
 """)))
-change("main_physics.cpp", (("pp.size() < 2 || pp.size() > 8)", "pp.size() < 2 || pp.size() > 24)"),))
 
 change("skin.cpp", (("// Influences of one vertex -> 4 (mesh bone, u8 weight) pairs summing to 255.\n", """/* An eyelid, from the head part's morph of that name: the points that move most fitted with one affine map of where they are
  * (d = m p), each taking the share of it that comes nearest to its own way. */
@@ -283,28 +282,27 @@ change("prop_parts.cpp", (('    {"astrolabe/lens/", "Open", "seq0", FORTH},',
 # Voices and music stay as they are, the game decodes them while they play (gles/kes_wma.c): music.osk gets the game's own .xwm, voices.osk
 # only a list of where in its archives each voice is. Sounds are converted once, not once more to see how well it went.
 change("main_audio.cpp", (("    bool slice = false, dry_run = false, slice_lip = false;\n", "    bool slice = false, dry_run = false, slice_lip = false, as_is = false;\n"),
-("""    Pcm pcm;
-    if (size >= 12 && !std::memcmp(data + 8, "XWMA", 4)) {
-""", """    Pcm pcm;
-    XwmInfo x;
-    if (o.as_is && kind == Kind::Music && parse_xwm(data, size, x, nullptr) && x.payload_size) {
-        r.rate = x.rate;
-        r.channels = x.channels;
-        r.seconds = (double)x.frames / x.rate;
-        r.sound = std::move(bytes);
-        return r;
-    }
-    if (size >= 12 && !std::memcmp(data + 8, "XWMA", 4)) {
-"""), ("""    Pcm back;
-    if (!decode_sound(""", """    if (o.as_is) {
-        r.seconds = (double)pcm.frames() / pcm.rate;
-        r.rate = pcm.rate;
-        r.channels = pcm.channels;
-        r.looped = pcm.looped;
-        return r;
-    }
-    Pcm back;
-    if (!decode_sound("""), ("""void report(FILE *f, const char *name, const Stats &s) {
+("""        if (size >= 12 && !std::memcmp(data + 8, "XWMA", 4)) {
+            xwm.push_back(""", """        XwmInfo x;
+        if (o.as_is && kind == Kind::Music && parse_xwm(data, size, x, nullptr) && x.payload_size) {
+            r.rate = x.rate;
+            r.channels = x.channels;
+            r.seconds = (double)x.frames / x.rate;
+            r.sound = std::move(bytes[i]);
+            continue;
+        }
+        if (size >= 12 && !std::memcmp(data + 8, "XWMA", 4)) {
+            xwm.push_back("""), ("""        r.sound = std::move(sounds[k]);
+""", """        r.sound = std::move(sounds[k]);
+        if (o.as_is) {
+            r.seconds = (double)p.frames() / p.rate;
+            r.rate = p.rate;
+            r.channels = p.channels;
+            r.looped = p.looped;
+            p = Pcm();
+            continue;
+        }
+"""), ("""void report(FILE *f, const char *name, const Stats &s) {
 """, """// voices.osk: for each archive its name, its size and where in it each voice is (gles/kes_voices.inc.h)
 bool list_voices(const oska::BsaSet &bsa, const std::string &pak_path) {
     struct Head { char name[112]; u64 bytes; u32 count, zero; };
@@ -358,7 +356,7 @@ change("audio_encode.cpp", (("#include <cstring>\n", "#include <cstring>\n#inclu
 """, """    std::vector<s16> out((size_t)out_n * ch);
     const u32 g = std::gcd(p.rate, rate), up = rate / g, down = p.rate / g;
     u32 from = 0, to = 0;
-    if (up <= 640) {
+    if (up <= 640 && (up > 1 || down > 8 || p.looped)) { // (the others upstream has a way for)
         static std::mutex lock;
         static std::map<std::pair<u32, u32>, std::vector<float>> known;
         lock.lock();
@@ -397,9 +395,9 @@ change("audio_encode.cpp", (("#include <cstring>\n", "#include <cstring>\n#inclu
             }
         }
     }
-"""), ("""    for (u32 i = 0; i < out_n; i++) {
+"""), ("""    } else for (u32 i = 0; i < out_n; i++) {
         double t = i / ratio;
-""", """    for (u32 i = 0; i < out_n; i++) {
+""", """    } else for (u32 i = 0; i < out_n; i++) {
         if (i == from && to > from) i = to;
         if (i >= out_n) break;
         double t = i / ratio;
@@ -421,121 +419,6 @@ change("audio_encode.cpp", (("#include <cstring>\n", "#include <cstring>\n#inclu
 
     struct Node { OskImaState s; double err; };
 """)))
-# Clips are built side by side and put into the pak in the same order as before. What a clip looks like at each moment is worked out once,
-# not again for every key rate that is tried, and a rate is given up at the first moment that is too far off.
-change("anim_build.cpp", (("static std::vector<u8> build_at(const HkxSkeleton &sk,", """struct Moments {
-    std::vector<double> v, at; // [moment][track] t3 q4 s1; the bones' places
-    std::vector<char> whole;   // nothing absurd in it: the places are right whatever we kept
-};
-static std::vector<u8> build_at(const HkxSkeleton &sk,"""),
-("""                                std::string *err) {
-    auto fail = [&]""", """                                std::string *err, Moments *known = nullptr, double rot_most = 1e30, double pos_most = 1e30) {
-    auto fail = [&]"""),
-("""        const u32 nsrc = a.num_frames;
-""", """        const u32 nsrc = a.num_frames;
-        const size_t moments = (size_t)(nsrc - 1) * sub + 1;
-        const bool first = known && known->v.empty();
-        if (first) known->v.resize(moments * T * 8), known->at.resize(moments * nb * 3), known->whole.assign(moments, 1);
-"""),
-("""                if (!anim_ref_sample(B.b.data()""", """                const size_t m = (size_t)f * sub + s;
-                if (!anim_ref_sample(B.b.data()"""),
-("""                    a.eval(t, time, tt, q, sc);
-                    int b = tb[t];
-""", """                    double *kv = known ? &known->v[(m * T + t) * 8] : nullptr;
-                    if (!kv || first) a.eval(t, time, tt, q, sc);
-                    if (first) {
-                        for (int c = 0; c < 3; c++) kv[c] = tt[c];
-                        for (int c = 0; c < 4; c++) kv[3 + c] = q[c];
-                        kv[7] = sc[0];
-                    } else if (kv) {
-                        for (int c = 0; c < 3; c++) tt[c] = kv[c];
-                        for (int c = 0; c < 4; c++) q[c] = kv[3 + c];
-                        sc[0] = kv[7];
-                    }
-                    int b = tb[t];
-"""),
-("""compare against what we kept, not against the source artefact
-""", """compare against what we kept, not against the source artefact
-                        if (known) known->whole[m] = 0;
-"""),
-("""                anim_ref_model_positions(sk, ref, pb);
-""", """                if (!known || first || !known->whole[m]) anim_ref_model_positions(sk, ref, pb);
-                else pb.assign(known->at.begin() + (ptrdiff_t)(m * nb * 3), known->at.begin() + (ptrdiff_t)((m + 1) * nb * 3));
-                if (first) std::copy(pb.begin(), pb.begin() + (ptrdiff_t)nb * 3, known->at.begin() + (ptrdiff_t)(m * nb * 3));
-"""),
-("""                    if (body[i]) st->body_model_err = std::max(st->body_model_err, me);
-                }
-""", """                    if (body[i]) st->body_model_err = std::max(st->body_model_err, me);
-                }
-                if (st->body_rot_err_deg > rot_most || st->body_model_err > pos_most) return fail("too far off");
-"""),
-("""    std::vector<u8> best = build_at(sk, skeleton_key, a, bind, opt, 0, extra, &base, err);
-""", """    Moments known;
-    std::vector<u8> best = build_at(sk, skeleton_key, a, bind, opt, 0, extra, &base, err, &known);
-"""), ("build_at(sk, skeleton_key, a, bind, opt, r, extra, &s2, &e2);", "build_at(sk, skeleton_key, a, bind, opt, r, extra, &s2, &e2, &known, rot_tol, pos_tol);"),
-("""    rep << "# osk-anim conversion report""", """    struct Clip { std::vector<u8> pl; AnimStats st; std::string err; };
-    struct Waiting { std::future<Clip> clip; std::function<void(Clip &)> put; };
-    std::deque<Waiting> waiting;
-    std::set<u64> queued;
-    const size_t side = std::max(1u, std::thread::hardware_concurrency());
-    auto settle = [&](size_t left) {
-        while (waiting.size() > left) {
-            Clip c = waiting.front().clip.get();
-            waiting.front().put(c);
-            waiting.pop_front();
-        }
-    };
-    rep << "# osk-anim conversion report"""),
-("""        if (kind == "extend") {""", """        if (kind != "anim" && kind != "paired" && kind != "mirrored") settle(0);
-        if (kind == "extend") {"""),
-("if (pak.contains(osk_path_key(to.c_str())) || skip.count(", "if (pak.contains(osk_path_key(to.c_str())) || queued.count(osk_path_key(to.c_str())) || skip.count("),
-("""            AnimStats st;
-            AnimExtras extras;
-            const AnimBehaviorData *bdat""", """            AnimExtras extras;
-            const AnimBehaviorData *bdat"""),
-("""            std::vector<u8> pl = anim_build_oska(si->second.sk, si->second.key, an, bd, opt, &st, &err, &extras);
-            opt.mirrored = false;
-""", """            queued.insert(osk_path_key(to.c_str()));
-            settle(side - 1);
-            auto own = std::make_shared<std::tuple<HkxSplineAnim, HkxBinding, AnimBuildOptions, AnimExtras>>(std::move(an), std::move(bd), opt, extras);
-            opt.mirrored = false;
-            Waiting w;
-            w.clip = std::async(std::launch::async, [own, e = &si->second] {
-                Clip c;
-                c.pl = anim_build_oska(e->sk, e->key, std::get<0>(*own), std::get<1>(*own), std::get<2>(*own), &c.st, &c.err, &std::get<3>(*own));
-                return c;
-            });
-            w.put = [&, own, si, bdat, path, to, pat, src, paired, mirrored, ps = &ps](Clip &made) {
-            const HkxSplineAnim &an = std::get<0>(*own);
-            const AnimBuildOptions &opt = std::get<2>(*own);
-            const AnimExtras &extras = std::get<3>(*own);
-            const std::vector<u8> &pl = made.pl;
-            const AnimStats &st = made.st;
-            const std::string &err = made.err;
-"""),
-("""            if (pl.empty()) { fails << path << ": " << err << "\\n"; n_fail++; ps[6]++; continue; }
-            if (paired) {""", """            if (pl.empty()) { fails << path << ": " << err << "\\n"; n_fail++; (*ps)[6]++; return; }
-            if (paired) {"""),
-("""            ps[0]++; ps[1] += st.duration; ps[2] += src; ps[3] += pl.size();
-            ps[4] = std::max(ps[4], st.max_rot_err_deg); ps[5] = std::max(ps[5], st.max_model_err);
-            ps[7] = std::max(ps[7], st.max_trans_err);
-            ps[8] = std::max(ps[8], st.body_rot_err_deg); ps[9] = std::max(ps[9], st.body_model_err);
-""", """            std::vector<double> &v = *ps;
-            v[0]++; v[1] += st.duration; v[2] += src; v[3] += pl.size();
-            v[4] = std::max(v[4], st.max_rot_err_deg); v[5] = std::max(v[5], st.max_model_err);
-            v[7] = std::max(v[7], st.max_trans_err);
-            v[8] = std::max(v[8], st.body_rot_err_deg); v[9] = std::max(v[9], st.body_model_err);
-"""),
-("""            rows[pat] += buf;
-        }
-    }
-""", """            rows[pat] += buf;
-            };
-            waiting.push_back(std::move(w));
-        }
-    }
-    settle(0);
-"""), ('#include "anim_build.h"\n', '#include "anim_build.h"\n\n#include <deque>\n#include <functional>\n#include <future>\n#include <memory>\n#include <thread>\n#include <tuple>\n')))
 # What belongs together lies together on the card: upstream finds the order (osk-pakorder: what is first wanted when one walks through the
 # world, cell by cell) when all is made, and writes the big files once more. Here they are written in that order at once. osk-world finds
 # it with osk-pakorder's own functions (walk.inc), in the first of its two passes, which is only there for its lists (--keys: no contents,
@@ -631,6 +514,7 @@ bool write(const std::string &path) {
         for (const auto &pl : ir.payloads) {
             if (!w.add(pl.key, pl.type, pl.bytes.data(), opt.keys ? 0 : pl.bytes.size(), pl.name))"""),
 ("        texture_closure(data_dir, ir.meshes, tex, ir.report);", "        if (opt.keys) texture_closure(data_dir, ir.meshes, tex, ir.report); // (the same again in the second pass, and not asked for)"),
+("        const world::Result res = std::move(converted[i].res);\n", "        world::Result res = std::move(converted[i].res);\n"),
 ("        for (const auto &pl : res.payloads) {\n", "        walk::sort(res.payloads);\n        for (const auto &pl : res.payloads) {\n"),
 ("            if (!w.add(pl.key, pl.type, pl.bytes.data(), pl.bytes.size(), pl.name)) {\n", "            if (!w.add(pl.key, pl.type, pl.bytes.data(), opt.keys ? 0 : pl.bytes.size(), pl.name)) {\n"),
 ("""    if (!w.finish()) { std::fprintf(stderr, "error: pak write failed\\n"); return 1; }
@@ -784,8 +668,8 @@ for name, call, include in (("bsa.cpp", "::uncompress(", '#include "bsa.h"\n'), 
 change("nif.h", (("    bool particles = false;   // T-PARTICLES", "    bool no_dirs = false;     // normals and tangents as they are in the file (nobody looks at them)\n    bool particles = false;   // T-PARTICLES"),))
 change("nif.cpp", (("            for (size_t i = 0; i < nv; i++) w.dir(&src[i * 3], &dst[i * 3]);\n",
                     "            if (opt_.no_dirs) dst = src;\n            else for (size_t i = 0; i < nv; i++) w.dir(&src[i * 3], &dst[i * 3]);\n"),))
-change("bsa.h", (("    bool extract(const BsaFile &f, std::vector<u8> &out, std::string *err = nullptr) const;\n",
-                  "    bool extract(const BsaFile &f, std::vector<u8> &out, std::string *err = nullptr) const;\n"
+change("bsa.h", (("    bool extract(const BsaFile &f, std::vector<u8> &out, std::string *err = nullptr, bool as_stored = false) const;\n",
+                  "    bool extract(const BsaFile &f, std::vector<u8> &out, std::string *err = nullptr, bool as_stored = false) const;\n"
                   "    // Whether a model has a block of one of these types, by the list at its head (true as well when that cannot be told).\n"
                   "    bool has_block(const BsaFile &f, std::initializer_list<const char *> types) const;\n"),
                  ("    bool extract(const std::string &path, std::vector<u8> &out, std::string *err = nullptr) const;\n",
@@ -795,7 +679,7 @@ change("bsa.h", (("    bool extract(const BsaFile &f, std::vector<u8> &out, std:
 change("bsa.cpp", (("bool BsaSet::add(const std::string &path, std::string *err) {\n", """bool BsaArchive::has_block(const BsaFile &f, std::initializer_list<const char *> types) const {
     u8 raw[4096], d[8192];
     size_t n = std::min<size_t>(f.size, sizeof raw), p = 0, have = 0;
-    if (!read_at(f.offset, raw, n)) return true;
+    if (version_ > 104 || !read_at(f.offset, raw, n)) return true;
     if (version_ == 104 && (flags_ & BSA_F_EMBED_NAMES)) p = 1 + (n ? raw[0] : 0u);
     if (!f.compressed) {
         if (p >= n) return true;
@@ -846,17 +730,16 @@ change("main_particles.cpp", (("        std::vector<u8> bytes;\n        if (!ext
                                '        std::vector<u8> bytes;\n        if (bsa.find(model) && !bsa.has_block(model, {"NiParticleSystem", "BSStripParticleSystem", "BSValueNode"})) return p.ok = true, p;\n'
                                "        if (!extract_model(bsa, model, bytes, &p.err)) return p;\n"),
                               ("        po.particles = true;\n        p.ok = nif_parse", "        po.particles = po.no_dirs = true;\n        p.ok = nif_parse")))
-change("main_doors.cpp", (("                if (!bsa.find(model) || !bsa.extract(model, nd, &err)) continue;\n                if (!oska::read_prop_model(nd, it->second, err)) {",
-                           "                if (!bsa.find(model)) continue;\n"
-                           '                const bool moves = bsa.has_block(model, {"NiControllerSequence", "BSBehaviorGraphExtraData"});\n'
-                           "                if (moves && !bsa.extract(model, nd, &err)) continue;\n"
-                           "                if (moves && !oska::read_prop_model(nd, it->second, err)) {"),))
+change("main_doors.cpp", (("            x.there = bsa.find(todo[i]->first) && bsa.extract(todo[i]->first, nd, &x.err);\n",
+                            "            x.there = bsa.find(todo[i]->first);\n"
+                            '            if (x.there && !bsa.has_block(todo[i]->first, {"NiControllerSequence", "BSBehaviorGraphExtraData"})) { x.ok = true; return; }\n'
+                            "            x.there = x.there && bsa.extract(todo[i]->first, nd, &x.err);\n"),))
 change("prop_clips.cpp", (("    po.skinned = po.collision = po.node_worlds = true;\n", "    po.skinned = po.collision = po.node_worlds = po.no_dirs = true;\n"),
                           ("        mo.skinned = mo.collision = true;\n        mo.moving = &names;\n", "        mo.skinned = mo.collision = mo.no_dirs = true;\n        mo.moving = &names;\n")))
 change("main_effpal.cpp", (("        opt.skinned = true;\n", "        opt.skinned = opt.no_dirs = true;\n"),
-                           ("        NifFile nif;\n        if (!bsa.extract(f, bytes, &err) || !nif_parse(bytes.data(), bytes.size(), NifParseOptions(), nif, err)) continue;\n",
+                           ("        NifFile nif;\n        if (!bsa.extract(f.path, bytes, &err) || !nif_parse(bytes.data(), bytes.size(), NifParseOptions(), nif, err)) continue;\n",
                             "        NifFile nif;\n        NifParseOptions opt;\n        opt.no_dirs = true;\n"
-                            "        if (!bsa.extract(f, bytes, &err) || !nif_parse(bytes.data(), bytes.size(), opt, nif, err)) continue;\n")))
+                            "        if (!bsa.extract(f.path, bytes, &err) || !nif_parse(bytes.data(), bytes.size(), opt, nif, err)) continue;\n")))
 t = (oskc / "collision.cpp").read_text(encoding="utf-8")
 if t.count("    po.collision = true;\n") != 2:
     sys.exit("another version of OpenSK-Vita? collision.cpp")
@@ -977,56 +860,10 @@ change("hkx.cpp", (("    for (u32 i = 0; i < nk; i++) cv.knots[i] = c.base[c.p +
 """, """            int i = j + span - p;
             double a = (u - U[i]) * cv.inv[(size_t)(r - 1) * U.size() + i];
 """)))
-# install.py runs steps that need nothing from each other side by side: here the long stages are cut into such parts. What a part leaves
-# for another one is in a folder of its own.
-def part(name, what="        D = self.data\n"):
-    return "\n    def part_%s(self):\n%s" % (name, what)
-
-
-A = '        A = self.data + "/Skyrim - Animations.bsa"\n'
+# install.py runs the script's stages, or parts of them (Converter.par), side by side where they need nothing from each other.
 same = lambda s: (s, s)
 change("../../scripts/convert_all.py", (
-    ('        self.run(self.t("osk-anim"), "convert", A, self.o("anims_turn.osk.tmp")', part("anims_turn", A) + '        self.run(self.t("osk-anim"), "convert", A, self.o("anims_turn.osk.tmp")'),
-    ('        self.run(self.t("osk-ragdoll"), "--data"', part("anims_more", A) + '        self.run(self.t("osk-ragdoll"), "--data"'),
-    ("        # every skinned mesh the actor records use", part("actors_npc") + "        # every skinned mesh the actor records use"),
-    ("        # weapons and shields people carry\n", part("actors_static") + "        # weapons and shields people carry\n"),
-    ('        for d in ("actors", "actors_npc", "actors_static"):\n            self.rmtree(self.w + "/" + d)\n', ""),
     ('"--out", S, "--lang", self.lang, "--ffmpeg",\n                 self.ffmpeg)\n        for name', '"--out", S, "--lang", self.lang, "--as-it-is", "--beam", "1")\n        for name'),
-    ('S, D = self.scratch("effects"), self.data', "D = self.data"),
-    ('        self.run(self.t("osk-snow"), "--data"', part("effects_snow", '        S, D = self.scratch("effects_snow"), self.data\n') + '        self.run(self.t("osk-snow"), "--data"'),
-    ("""        self.run(self.t("osk-effpal"), "--data", D, "--out", self.o("effpal.osk.tmp"), "--layers", S + "/layers.txt")
-        self.publish("effpal.osk")
-""", ""),
-    ('        with open(S + "/layers.txt"', '        with open(self.w + "/effects_pal/layers.txt"'),
-    ("""        self.publish("snow_tex.osk")
-""", """        self.publish("snow_tex.osk")
-        self.rmtree(S)
-""" + part("effects_pal", '        S, D = self.scratch("effects_pal"), self.data\n') + """        self.run(self.t("osk-effpal"), "--data", D, "--out", self.o("effpal.osk.tmp"), "--layers", S + "/layers.txt")
-        self.publish("effpal.osk")
-""" + part("effects_parts", '        S, D = self.scratch("effects_parts"), self.data\n')),
-    ("        # the mesh parts of those models (glow cones", part("effects_magic", '        S, D, fx = self.w + "/effects_parts", self.data, self.read_lines(self.w + "/effects_parts/fx.txt")\n') + "        # the mesh parts of those models (glow cones"),
-    ("""        self.publish("particles.osk")
-""", """        self.publish("particles.osk")
-        self.write_lines(S + "/fx.txt", fx)
-"""),
-    ("        # the movies are interface/NAME.swf", part("ui_movies", '        S, D = self.scratch("ui_movies"), self.data\n') + "        # the movies are interface/NAME.swf"),
-    ("        # what the menus read from the plugins, and", "        self.rmtree(S)\n" + part("ui_items", '        S, D = self.scratch("ui_items"), self.data\n') + "        # what the menus read from the plugins, and"),
-    # these two install.py has in its own way: here is only seen whether they are still what it goes by
-    same("""        self.run(W, "--lang", L, "--data", D, "--mesh-variants", self.o("mesh_variants.txt"))
-        self.run(W, "--lang", L, "--data", D, "--world", "Tamriel", "--whole", "--out", self.o("world_tamriel.osk.tmp"))
-        self.publish("world_tamriel.osk")
-        self.run_tee(self.o("logs/worlds_list.txt"), W, "--lang", L, "--data", D, "--all-worlds", "--exclude-worlds",
-                     "CWTestHold,CWSiegeTestWorld,FXLightWorldSpace,Tamriel", "--exclude-pak",
-                     self.o("world_tamriel.osk"), "--out", self.o("worlds.osk.tmp"))
-        self.publish("worlds.osk")
-        # exit 3 = a requested cell not found (never with --all-interiors)
-        self.run(W, "--lang", L, "--data", D, "--all-interiors", "--out", self.o("interiors.osk.tmp"))
-        self.publish("interiors.osk")
-        self.run(W, "--lang", L, "--data", D, "--land-hide", self.o("landhide.osk.tmp"))
-        self.publish("landhide.osk")
-        self.run(W, "--lang", L, "--data", D, "--lights", self.o("lights.osk.tmp"))
-        self.publish("lights.osk")
-"""),
     ('"--outdir", self.out, "--data", self.data, "--variants",\n                 self.o("mesh_variants.txt"), *self.mesh_lists(dmdl=True)',
      '"--outdir", self.out, "--data", self.data, *self.walks(), "--variants",\n                 self.o("mesh_variants.txt"), *self.mesh_lists(dmdl=True)'),
     ("""        self.run(self.view, "--data", self.out, "--mesh-overlay", self.o("meshes_lodblk.osk"), *L, "--atsolid-scan",
@@ -1035,15 +872,30 @@ change("../../scripts/convert_all.py", (
 """),
     ('self.run(self.t("osk-collision"), "--outdir", self.out, "--data", self.data, *self.mesh_lists', 'self.run(self.t("osk-collision"), "--outdir", self.out, "--data", self.data, *self.walks(), "--still", self.w + "/still.txt", *self.mesh_lists'),
     ('self.run(self.t("osk-physics"), "--data", self.data, *self.mesh_lists()', 'self.run(self.t("osk-physics"), "--data", self.data, "--still", self.w + "/still.txt", *self.mesh_lists()'),
-    same("""        self.run(self.t("osk-pakorder"), "order", "--data", self.out + "/", "--out", S + "/pak_order.txt")
-        for p in ("world_tamriel.osk", "interiors.osk", "meshes.osk", "textures.osk", "collision.osk"):
-            self.run(self.t("osk-pakorder"), "apply", self.o(p), S + "/pak_order.txt", S + "/" + p)
-            self.run(self.t("osk-pakorder"), "verify", self.o(p), S + "/" + p)
-            replace(S + "/" + p, self.o(p))
-        self.stage_textail()
+    # the rest install.py has in its own way, or goes by: here is only seen whether it is still so
+    same("""        self.par(one("anims.osk", "osk-anim", "convert", A, self.o("anims.osk.tmp"), self.o("anims_report.md"), "--meshes", M),
+                 one("anims_turn.osk", "osk-anim", "convert", A, self.o("anims_turn.osk.tmp"), self.o("logs/anims_turn_report.md"),
+                     self.list_of("anims_turn.txt", self.o("logs")), "--meshes", M),  # (its skeletons are the same ones)
+                 one("ragdoll.osk", "osk-ragdoll", "--data", self.data, "--out", self.o("ragdoll.osk.tmp")),
+                 one("fpcam.osk", "osk-anim", "fpcam", A, self.o("fpcam.osk.tmp")))
 """),
+    same("        self.par(bodies, people, carried)\n"), same("        self.par(emittance, ground, magic)\n"),
+    same("""                letters, movies,
+                one("skillsky.osk", "osk-skillsky", "--data", D, "--out", self.o("skillsky.osk.tmp"))]
+"""),
+    same("""        jobs += [one("map.osk", "osk-map", "--lang", self.lang, "--data", D, "--out", self.o("map.osk.tmp")), shown,
+                 lambda c: c.menu_pak("menu_lock.osk", "menu_lock_tex.osk", S + "/lock.txt")]
+"""),
+    same("""            one("world_tamriel.osk", "--world", "Tamriel", "--whole", "--out")(c)
+            c.run_tee(c.o("logs/worlds_list.txt"), c.t("osk-world"), "--lang", L, "--data", D, "--all-worlds", "--exclude-worlds",
+                      "CWTestHold,CWSiegeTestWorld,FXLightWorldSpace,TestMeganWorld,Tamriel", "--exclude-pak",
+                      c.o("world_tamriel.osk"), "--out", c.o("worlds.osk.tmp"))
+"""),
+    same("""        self.par(outside, one("interiors.osk", "--all-interiors", "--out"), one("landhide.osk", "--land-hide"), one("lights.osk", "--lights"))
+"""),
+    same('        paks = ("world_tamriel.osk", "interiors.osk", "meshes.osk", "textures.osk", "collision.osk")\n'),
     same('STAGES = ("records scripts questai env world anims horses werewolf killmoves tails actors player doors meshes world2 waters lodblk collision navmesh chargen wardrobe audio "\n'
-         '          "voices effects ui worldmap lodsnow occmesh actorlod textail relayout atsolid pvs physics").split()\n')))
+         '          "voices effects ui worldmap lodsnow occmesh actorlod textail relayout atsolid film pvs physics").split()\n')))
 # osk-textail: read only the 128-byte header and the tiny mip tail in file-offset order (3 MB instead of 1.1 GB random seeks).
 change("textail_build.cpp", (
     ('#include <cstring>\n', '#include <cstdio>\n#include <cstring>\n'),

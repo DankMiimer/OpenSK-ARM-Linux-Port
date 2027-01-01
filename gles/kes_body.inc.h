@@ -89,6 +89,53 @@ static void kes_air_load(void) {
     OSK_LOGI("body: %u/%d clips of running jumps and of turning", n, KA_CLIPS);
 }
 static f32 kes_ease(f32 t) { return t <= 0.f ? 0.f : t >= 1.f ? 1.f : t * t * (3.f - 2.f * t); }
+
+/* Into a blow, a guard, a stagger, and out of it again, over the times of the game's graphs (1hm_behavior, 0_master:
+ * attackStart, bowAttackStart, StaggerPlayer 0.05 s, blockStart 0.1, bashStart 0.05 out of a guard and else 0.2; attackStop,
+ * blockStop, staggerStop 0.2, from the end on). The engine began to leave a blow before its end, and a guard let down was gone
+ * from one picture to the next: what had ended was not drawn any more. */
+static struct { u32 act; f32 t, w, in; } KO;
+static int kes_lingers(u32 a) { return (a >= OSK_BODY_ACT_ATTACK_R && a <= OSK_BODY_ACT_STAGGER) || (a >= OSK_BODY_ACT_BOW_DRAW && a <= OSK_BODY_ACT_BASH_POWER); }
+static f32 kes_act_in(u32 was, u32 a) {
+    const int guard = was == OSK_BODY_ACT_BLOCK || was == OSK_BODY_ACT_BLOCK_HIT;
+    switch (a) {
+    case OSK_BODY_ACT_POWER: return was == OSK_BODY_ACT_ATTACK_R || was == OSK_BODY_ACT_ATTACK_L ? 0.09f : 0.05f;
+    case OSK_BODY_ACT_BLOCK: return guard || was >= OSK_BODY_ACT_BASH_INTRO ? 0.2f : 0.1f; /* (blockHitStop, bashRelease) */
+    case OSK_BODY_ACT_BASH_INTRO: case OSK_BODY_ACT_BASH: case OSK_BODY_ACT_BASH_POWER: return guard || was >= OSK_BODY_ACT_BASH_INTRO ? 0.05f : 0.2f;
+    default: return 0.05f;
+    }
+}
+static int kes_act_step(const OskBodyFrame *f, f32 dt) { /* 0: the engine's way */
+    const u32 a = f->action;
+    if (!a && KO.act) {
+        KO.t += dt, KO.w -= dt * 5.f;
+        if (KO.w <= 0.f || B.riding) KO.w = 0.f, KO.act = 0;
+        B.act_w = kes_ease(KO.w);
+        return 1;
+    }
+    if (!kes_lingers(a) || B.riding) {
+        KO.act = 0, KO.w = B.act_w;
+        return 0;
+    }
+    if (KO.act != a || f->action_t < KO.t) {
+        KO.in = kes_act_in(KO.act, a);
+        if (KO.act && KO.act != a && KO.w > 0.f && B.from_w >= 1.f) B.from_act = KO.act, B.from_t = KO.t, B.from_len = KO.in, B.from_w = 0.f;
+    }
+    KO.act = a, KO.t = f->action_t;
+    KO.w = fminf(KO.w + dt / KO.in, 1.f);
+    B.act_w = kes_ease(KO.w);
+    return 1;
+}
+static const OskBodyFrame *kes_act_frame(const OskBodyFrame *f) { /* with what he comes out of */
+    static OskBodyFrame out;
+    if (f->action || !KO.act) return f;
+    out = *f, out.action = KO.act, out.action_t = KO.t;
+    return &out;
+}
+/* moveStart, moveStop: the first person's arms take longer */
+static f32 kes_walk_rate(const OskBodyFrame *f, f32 want) {
+    return f->first_person ? (f->weapon_drawn ? 1.f / 0.35f : 4.f) : want > B.walk_w ? 5.f : 1.f / 0.3f;
+}
 /* Returns 1 while he counts as on the ground. */
 static int kes_air_step(const OskBodyFrame *f, f32 dt) {
     if (f->jumped) KA.jumped = 1, KA.top = f->pos[2], KA.fast = f->speed > 5.f, B.t_air = 0.f;

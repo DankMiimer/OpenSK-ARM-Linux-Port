@@ -11,7 +11,14 @@
  * runs slower.
  *
  * And where nothing is left to give and there still are fewer than 34 pictures a second, now one refresh late and now two, there are 30,
- * always two refreshes each, which looks smoother. After a while the next place that is loaded has another try at 40.
+ * always two refreshes each, which looks smoother. 40 have another try right here (Helgen's keep is one place: what was too much before
+ * its door stayed at 30 behind it to the end): after some seconds in which the chip, the drawing and the game itself each had time for
+ * it, or after a minute or with the next place that is loaded if only the last two had. For the chip's time does not say no: at 30 it
+ * fills the longer turn, 31 to 33 ms with what took 25 at 40. What went wrong within a minute waits twice as long the next time.
+ *
+ * Other handhelds are faster. Where the chip, the drawing and the game would each be done in time for 60 pictures with nothing left out,
+ * there are 60, until something has to be given for them: then 40 again, and the next try waits longer. And where the screen has more
+ * pixels than the engine's picture (960x544 at most) and the chip has the time, the world is drawn as large as the screen (kes_over).
  *
  * That is the middle of the slider Graphics Quality. Below it the world never gets as large, above it does not become as small, and
  * edges are never or always smooth at its ends (kes_quality.c). Without a limit of the pictures' number this aims at 40 as well: it is
@@ -19,9 +26,11 @@
 #include "kes.h"
 #include "kes_hooks.h"
 #include "kes_quality.h"
+#include "kes_vsync.h"
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,66 +77,142 @@ static float clock_share(void) { /* of the highest one; 1 where nobody says */
     return k > 0.05f && k < 1.f ? k : 1.f;
 }
 
+static int sixty(void) { /* does the screen take 60 evenly? 60, 120 and 180 Hz do, 90 and 144 do not */
+    const float n = 1e6f / 60.f / kes_vsync_every(), near = floorf(n + 0.5f);
+    return near >= 1.f && fabsf(n - near) < 0.05f * near;
+}
+
 #define SLOW 34.f
-/* once a picture; spent: nothing is left to leave out. Returns the pace there should be, 0: as it is. */
-static int pace(u64 now, int gap, int spent) {
+#define FITS 21000.f /* microseconds of the 25000 a picture has at 40 */
+#define PLACE 60000000u
+#define ROOMY 8000000u
+#define PROVED 60000000u
+#define FAST 13000.f /* of the 16667 at 60 */
+#define QUICK 10000000u
+/* once a picture; spent: nothing is left to leave out; full: nothing is left out; work: microseconds the chip, the drawing and the game were busy with one.
+ * Returns the pace there should be, 0: as it is. */
+static int pace(u64 now, int gap, int spent, int full, const float work[3]) {
     static int bad;
     static u32 n, out;
-    static u64 from, since, wait = 60000000u;
+    static float sum[3];
+    static u64 from, down, up, wait = PLACE, again = ROOMY; /* up: 40 are on trial since then */
+    static u64 calm, roomy; /* since when there is time for them: the processor, and the chip as well */
+    static u32 less;
+    static int bad60;
+    static u64 quick, up60, down60, wait60 = QUICK;
     if (kes_cap() != KES_CAP_AUTO || kes_fps_mode()) return 0;
     if (gap) {
-        n = out = 0, bad = 0, from = now;
-        if (kes_fps() != 30 || now - since < wait) return 0;
-        if (wait < 1920000000u) wait *= 2u;
+        n = out = less = 0, bad = bad60 = 0, from = now, calm = roomy = quick = 0, sum[0] = sum[1] = sum[2] = 0.f;
+        if (kes_fps() != 30 || now - down < wait) return 0;
+        if (wait < 480000000u) wait *= 2u;
+        up = now;
         return 40;
     }
-    n++, out += spent != 0;
+    n++, out += spent != 0, less += !full;
+    for (int i = 0; i < 3; i++) sum[i] += work[i];
     if (now - from < 4000000u) return 0;
-    const float fps = (float)n * 1e6f / (float)(now - from);
-    bad = kes_fps() == 40 && fps < SLOW && out > n / 2u ? bad + 1 : 0;
-    n = out = 0, from = now;
-    if (bad < 4) return 0;
-    bad = 0, since = now;
+    const float fps = (float)n * 1e6f / (float)(now - from), gpu = sum[0] / (float)n, draw = sum[1] / (float)n, game = sum[2] / (float)n;
+    const u64 began = from;
+    const int slow = fps < SLOW && out > n / 2u, whole = less <= n / 8u;
+    n = out = less = 0, from = now, sum[0] = sum[1] = sum[2] = 0.f;
+    if (kes_env("KES_STATS", 0) > 0)
+        printf("kes: at %d, a picture: the chip %.1f ms, drawing %.1f, the game %.1f%s\n", kes_fps(), (double)(gpu / 1e3f), (double)(draw / 1e3f), (double)(game / 1e3f), whole ? "" : ", things left out");
+    if (kes_fps() == 60) {
+        bad60 = fps < 56.f || !whole ? bad60 + 1 : 0;
+        if (bad60 < 2) {
+            if (up60 && now - up60 > PROVED) up60 = 0, wait60 = QUICK;
+            return 0;
+        }
+        if (up60 && now - up60 <= PROVED && wait60 < 480000000u) wait60 *= 2u;
+        bad60 = 0, up60 = 0, quick = 0, down60 = now;
+        return 40;
+    }
+    if (kes_fps() == 40 && fps > 38.f && whole && gpu < FAST && draw < FAST && game < FAST && sixty()) {
+        if (!quick) quick = began;
+        if (now - quick >= QUICK && now - down60 >= wait60) {
+            quick = 0, up60 = now, bad = 0, up = 0, again = ROOMY, wait = PLACE;
+            return 60;
+        }
+    } else quick = 0;
+    if (kes_fps() == 30) {
+        bad = 0;
+        if (fps < 29.f || draw > FITS || game > FITS) { calm = roomy = 0; return 0; }
+        if (!calm) calm = began;
+        if (gpu > FITS) roomy = 0;
+        else if (!roomy) roomy = began;
+        if (!roomy || now - roomy < again) {
+            if (now - calm < ROOMY || now - down < wait) return 0;
+            if (wait < 480000000u) wait *= 2u;
+        }
+        calm = roomy = 0, up = now;
+        return 40;
+    }
+    bad = slow ? bad + 1 : 0;
+    if (bad < 4) {
+        if (up && now - up > PROVED) up = 0, again = ROOMY, wait = PLACE; /* that was right */
+        return 0;
+    }
+    if (up && now - up <= PROVED && again < 256000000u) again *= 2u;
+    bad = 0, up = 0, down = now;
     return 30;
 }
 
-static const u8 k_size[] = {100, 80, 70, 64, 50}; /* percent of the width and the height */
-#define SMALL 1 /* 80 %: so far before anything is left out */
+static u8 s_sizes[7] = {100, 80, 70, 64, 50}; /* percent of the width and the height; before them those that are larger than the engine's picture */
+static int s_sizes_n = 5, s_whole; /* s_whole: where the 100 are */
+#define SMALL (s_whole + 1) /* 80 %: so far before anything is left out */
 static int s_most, s_least; /* of them, at this level */
-int kes_size(u32 i) { return s_most + (int)i <= s_least ? k_size[s_most + (int)i] : 0; }
-static void sizes_of(int level) {
-    static int of = -1;
-    if (of == level) return;
-    of = level, s_most = s_least = 0;
+int kes_size(u32 i) { return s_most + (int)i <= s_least ? s_sizes[s_most + (int)i] : 0; }
+static int sizes_of(int level, int over) { /* 1: they are others now */
+    static int of = -1, over_was = -1;
+    if (of == level && over_was == over) return 0;
+    of = level, over_was = over, s_most = s_least = 0;
+    static const u8 k_less[] = {100, 80, 70, 64, 50};
+    s_whole = 0;
+    if (over > 100) s_sizes[s_whole++] = (u8)over;
+    if (over >= 150) s_sizes[s_whole++] = (u8)((over + 100) / 2);
+    memcpy(s_sizes + s_whole, k_less, sizeof k_less), s_sizes_n = s_whole + (int)sizeof k_less;
     int most, least;
     kes_quality_sizes(&most, &least);
-    while (s_most < (int)sizeof k_size - 1 && k_size[s_most] > most) s_most++;
+    if (most == 100) most = over;
+    while (s_most < s_sizes_n - 1 && s_sizes[s_most] > most) s_most++;
     s_least = s_most;
-    while (s_least < (int)sizeof k_size - 1 && k_size[s_least + 1] >= least) s_least++;
+    while (s_least < s_sizes_n - 1 && s_sizes[s_least + 1] >= least) s_least++;
+    return 1;
 }
 
-/* once a picture; gpu: microseconds the graphics chip has worked so far; late: pictures do not keep their turn */
-KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
+/* once a picture; gpu: microseconds the graphics chip has worked so far; late: pictures do not keep their turn; draw: microseconds
+ * the drawing took for the last one (below 0 where it waited for it and the work is counted with the next); idle: how long the game has waited for it so far */
+KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes, int draw, u32 idle) {
     static int on = 1, at, ready, hold, level = -1;
-    static u32 before, n, tries;
+    static u32 before, n, tries, waited;
     static u64 last, since, until;
     static u32 wait = WAIT;
     static float share, sum, mean;
     if (!ready) ready = 1, clock_open();
-    const int another = level != kes_level();
-    if (another) level = kes_level(), sizes_of(level);
+    int another = level != kes_level();
+    const int size_was = s_sizes[at];
+    if (sizes_of(kes_level(), kes_over()) && !another) { /* the screen is known now, or it is another one */
+        at = s_most;
+        while (at < s_least && s_sizes[at] > size_was) at++;
+    }
+    if (another) level = kes_level();
     const int top = s_most, least = s_least, first = SMALL < top ? top : SMALL < least ? SMALL : least; /* most places need it */
     if (another) at = first, on = 1, hold = 0;
     const float turn = kes_free() ? 1e6f / 44.f : 1e6f / (float)kes_fps(), took = (float)(gpu - before), px = kes_cull_px();
     const int gap = now - last > 100000u; /* a place was loaded */
     static int spent; /* the last time it was late nothing could be done about it */
-    KesLook l = {on, k_size[at], 0, hold, pace(now, gap, spent)};
-    before = gpu, last = now;
+    const u32 step = gap ? 0u : (u32)(now - last), rest = idle - waited;
+    float work[3] = {took * (share > 0.f ? share : 1.f), (float)draw, rest < step ? (float)(step - rest) : 0.f};
+    const int full = s_sizes[at] >= 100 && (on || !edges) && px < 4.f; /* (the engine's own least is 1 to 2) */
+    if (s_sizes[at] > 100 && kes_fps() == 40) work[0] *= 1e4f / ((float)s_sizes[at] * (float)s_sizes[at]); /* what the engine's own size would take */
+    KesLook l = {on, s_sizes[at], 0, hold, pace(now, gap, spent, full, work)};
+    if (l.fps == 60 && sizes && at < s_whole) at = s_whole, l.size = s_sizes[at]; /* more pictures first, then more pixels */
+    before = gpu, last = now, waited = idle;
     if (another && !l.fps && kes_fps() == 30 && kes_cap() == KES_CAP_AUTO && !kes_fps_mode()) l.fps = 40; /* another picture, another chance */
     if (l.fps) until = 0, since = 0, wait = WAIT; /* another measure of what there is time for */
     if (gap || another) { /* another place, another chance */
         if (sizes && at < first) at = first;
-        l.smooth = on, l.size = k_size[at], l.hold = hold;
+        l.smooth = on, l.size = s_sizes[at], l.hold = hold;
         n = 0, sum = 0.f, wait = WAIT, until = 0, tries = 0, spent = 0;
         return l;
     }
@@ -135,7 +220,7 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
     sum += took * share, n++;
     if (n >= 16u || !mean) mean = sum / (float)n;
     if (late) {
-        const int most = sizes ? least : 0, last_but = most > 2 ? 2 : most, small = sizes ? first : 0;
+        const int most = sizes ? least : 0, seventy = s_whole + 2, last_but = most > seventy ? seventy : most, small = sizes ? first : 0;
         const int again = since && now - since < 30000000u; /* more was tried here not long ago */
         const int all = kes_cull_all(); /* the engine leaves out as much as it ever does (gfx_governor.h) */
         n = 0, sum = 0.f, l.hold = hold = 1;
@@ -152,12 +237,13 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes) {
         n = 0, sum = 0.f, tries = 0, spent = 0;
         l.hold = hold = mean > turn * MORE || (edges && !on);
         if (now < until) return l;
+        const float grow = at > top ? (float)(s_sizes[at - 1] * s_sizes[at - 1]) / (float)(s_sizes[at] * s_sizes[at]) : 1.f; /* all of the time for pixels, at worst */
         if (edges && !on && mean < turn * ROOM) on = 1;
-        else if (sizes && at > 2 && at > top && mean < turn * (SIZE + 0.02f)) at--; /* what was left out for it stays so */
-        else if (sizes && at > top && mean < turn * SIZE && px <= TINY + 1.f) at--;
+        else if (sizes && at > s_whole + 2 && at > top && mean < turn * (SIZE + 0.02f)) at--; /* what was left out for it stays so */
+        else if (sizes && at > top && mean < turn * SIZE && px <= TINY + 1.f && (at > s_whole || (px < 4.f && mean * grow < turn * SIZE))) at--;
         else return l;
         since = now;
     }
-    l.smooth = on, l.size = k_size[at];
+    l.smooth = on, l.size = s_sizes[at];
     return l;
 }

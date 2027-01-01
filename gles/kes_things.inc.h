@@ -25,7 +25,7 @@ static void kt_hits(u32 who, u32 npc, u32 thing, int trap, const f32 at[3], cons
     if (who == 0x14u) {
         const f32 from[3] = {at[0] - v[0], at[1] - v[1], at[2] - v[2]};
         live_av_set(who, OSK_AV_IDX_HEALTH, OSK_QAV_MOD, -hurts);
-        flash_blow(from), flash_bleeds(hurts), kes_struck(hurts, 0);
+        flash_blow(from), flash_bleeds(hurts), cry(CRY('H', 'I', 'T', '_'), 1);
         return;
     }
     OskCombatant *c = osk_combatant_get(who);

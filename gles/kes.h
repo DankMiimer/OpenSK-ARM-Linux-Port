@@ -56,9 +56,10 @@ typedef struct KesStats {
 } KesStats;
 typedef struct KesLook { int smooth, size, less, hold, fps; } KesLook; /* smooth edges, the world's size in percent, leave more out, leave nothing less out, another pace (0: this one) */
 int kes_size(u32 i); /* the sizes it may choose from now, then 0 */
+int kes_over(void); /* gxm_gles.c: how large the screen is in percent of the engine's picture, 100 to 200 */
 int kes_cull_all(void); /* kes_hooks.c */
 void kes_gl_wait(int on); /* for the screen, when a picture goes up */
-KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes); /* kes_smooth.c: what there is time for; the last two: what it may decide */
+KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes, int draw, u32 idle); /* kes_smooth.c: what there is time for; edges, sizes: what it may decide */
 extern KesStats kes_st; /* since the last kes_stats_take */
 KesStats kes_stats_take(void);
 u32 kes_texture_mb(void);

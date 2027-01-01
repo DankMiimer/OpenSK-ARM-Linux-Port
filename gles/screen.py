@@ -9,24 +9,48 @@ import pathlib
 RATIO = "(960.f / 544.f)"
 END = None  # in place of a text to change: at the end of the file
 FILES = {
+    "app/data_check.c": [ # what it says when the data does not fit: here it is made on the handheld itself, or on a PC (README.md)
+        ("The game files on this Vita were made by an older version of OpenSK-Vita. Parts of the game will not work.\\n\\n\"\n"
+         "                           \"On your computer, start this version's installer, choose Convert, then Copy to the Vita.\"",
+         "The game's data was made for an older version of this port. Parts of the game may not work.\\n\\n\"\n"
+         "                           \"Please make it anew: README.md says how.\"", 1),
+        ("The game files on this Vita are for a newer version of OpenSK-Vita.\\n\\nPlease update the game as well.",
+         "The game's data is for a newer version of this port.\\n\\nPlease update the port as well.", 1),
+        ("The game files on this Vita are not finished.\\n\\nOn your computer, start the installer, choose Convert, then Copy to the Vita.",
+         "The game's data is not complete.\\n\\nPlease make it anew: README.md says how.", 1),
+        ("%u game files on this Vita are missing or are not the newest ones (%s%s).\\n\\nOn your computer, start the installer and choose Copy to the Vita again.",
+         "%u files of the game's data are missing or not whole (%s%s).\\n\\nPlease copy them again, or make them anew: README.md says how.", 1),
+    ],
     "app/quality.c": [
         ("void osk_quality_snap_res(u32 *w, u32 *h) {\n", "void osk_quality_snap_res(u32 *w, u32 *h) {\n    if (kes_size_take(*w, *h)) return;\n", 1),
         ("        q->pacing = OSK_QUALITY_PACING_VBLANK;\n        q->vblank_interval = 1;\n        q->frame_budget_ms = 16.7f;\n        q->frame_dt = 1.f / 60.f;\n", # KES_FPS
          "        q->pacing = kes_fps_own() < 60 ? OSK_QUALITY_PACING_40 : OSK_QUALITY_PACING_VBLANK;\n        q->vblank_interval = 1;\n"
          "        q->frame_budget_ms = 1000.f / (f32)kes_fps_own();\n        q->frame_dt = 1.f / (f32)kes_fps_own();\n", 1),
-        ("        q->grass_radius = 864.f;", "        q->grass_radius = 3600.f;\n        q->grass_far_density = 0.55f;", 1), # farther, denser grass carpet
-        ("        q->grass_max_tris = 60000;      /* Skyrim's own plants", "        q->grass_max_tris = 90000;      /* Skyrim's own plants", 1),
-        ("    q->grass_full = 384.f;\n", "    q->grass_full = 2000.f;\n", 1),
-        ("        q->fade_range_mult = 10.0f;", "        q->fade_range_mult = 14.0f;", 1),
-        ("        q->min_screen_px = 1.9f;", "        q->min_screen_px = 1.0f;", 1), # keep small rocks, shrubs, and ground clutter visible ~2x farther
-        ("        q->mesh_lod_px = 2.0f;", "        q->mesh_lod_px = 1.4f;", 1),
+        ("        q->grass_radius = 864.f;", "        q->grass_radius = 2600.f;\n        q->grass_far_density = 0.45f;", 1), # three times as far; 3600, and the like for things, was too much: the governor then left out all it may (Helgen, RG DS)
+        ("    q->grass_full = 384.f;\n", "    q->grass_full = 1100.f;\n", 1),
         ("        q->nm_lod_px = 336.f;", "        q->nm_lod_px = 20.f;", 1), # crisp outdoor normal maps far out on rocks & house details
-        ("        q->gov_budget_ms = 14.8f;", "        q->gov_budget_ms = 22.0f;", 1), # 40 FPS handheld headroom (avoid early clutter culling)
-        ("        q->gov_auto_ms = 25.f;", "        q->gov_auto_ms = 34.f;\n        q->shadows_live = 1;", 1),
+        ("        q->gov_auto_ms = 25.f;", "        q->gov_auto_ms = 25.f;\n        q->shadows_live = 1;", 1),
         ("        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n",
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
     "app/app.c": [
+        ("            osk_dialogue_bark(ref, c->flees ? CB_SAYS('F', 'L', 'E', 'E') : CB_SAYS('T', 'A', 'U', 'T'), 0);\n            c->chat_at = CB.clock + 3.f + 7.f * cb_rand();\n",
+         "            osk_dialogue_bark(ref, c->flees ? CB_SAYS('F', 'L', 'E', 'E') : CB_SAYS('T', 'A', 'U', 'T'), 0);\n            c->chat_at = CB.clock + 10.f + 20.f * cb_rand(); /* (fCombatDialogueTauntMinElapsedTime, .._Max) */\n", 1),
+        ('            c->chat_at = CB.clock + 5.f + 10.f * cb_rand();\n',
+         '            c->chat_at = CB.clock + 10.f + 15.f * cb_rand(); /* (fCombatDetectionDialogueIdleMinElapsedTime, .._Max) */\n', 1),
+        ('        c->chat_at = CB.clock + (fights ? 3.f + 7.f * cb_rand() : 5.f + 25.f * cb_rand());\n',
+         '        c->chat_at = CB.clock + (fights ? 10.f + 20.f * cb_rand() : state != PEACE ? 10.f + 15.f * cb_rand() : 10.f + 10.f * cb_rand());\n', 1),
+        # the player is as wide as everybody with his skeleton (its BSBound: 22 to each side; 24 was a guess, game/settings.c)
+        ("f.reach = osk_pcombat_reach(&CB.pc, &CB.gmst), f.radius = 24.f;", "f.reach = osk_pcombat_reach(&CB.pc, &CB.gmst), f.radius = 22.f;", 1),
+        ("CB.caps[i].radius + (at >= 0 ? CB.caps[at].radius : 24.f)", "CB.caps[i].radius + (at >= 0 ? CB.caps[at].radius : 22.f)", 1),
+        ("(CB.cap_dragon[i] ? 60.f : 24.f)", "(CB.cap_dragon[i] ? 60.f : 22.f)", 1),
+        ("CB_DRAGON_WIDE) : 24.f", "CB_DRAGON_WIDE) : 22.f", 1),
+        ("static const OskCapsule body = {24.f, 110.f};", "static const OskCapsule body = {22.f, 110.f};", 1),
+        # rain and snow fall through a roof, as they do in the original (it only stops them indoors): a ray upwards kept them out here
+        ('F->weather_roof = weather_roof(F->view.cam_pos, !DR.interior && A.env_ok && A.env_state.precip > 0.01f, dt);',
+         'extern int kes_env(const char *name, int def);\n        static int roofs = -1; /* through roofs, as in the game of 2011 (KES_ROOFS=1: not) */\n'
+         '        if (roofs < 0) roofs = kes_env("KES_ROOFS", 0);\n'
+         '        F->weather_roof = weather_roof(F->view.cam_pos, roofs && !DR.interior && A.env_ok && A.env_state.precip > 0.01f, dt);', 1),
         # floating 3D quest markers: project into true UI screen height (0..kes_ui_height()) instead of 544
         ("        out[n].y = (0.5f - y / w * 0.5f) * OSK_HUD_H;\n",
          "        out[n].y = (0.5f - y / w * 0.5f) * kes_ui_height();\n", 1),
@@ -68,9 +92,9 @@ FILES = {
          "    memcpy(eye, start, 12);\n", 1),
         # hands-bound intro (Helgen Tower door behind Ralof/Ulfric): swing doors cannot be opened/closed while Activate is disabled
         ("static void door_find_target(const OskFrameView *v) {\n",
-         "static int activation_off(void);\nstatic u32 talk_pick(const f32 eye[3], const f32 fwd[3], OskActorPick *out);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
-        ("        if (sw) {\n            if (swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n",
-         "        if (sw) {\n            if (!activation_off() && swing_for_hand(&SW.d[sw - 1u])) swing_target(sw);\n            return;\n        }\n", 1),
+         "static int activation_off(void);\nstatic u32 talk_pick(const f32 eye[3], const f32 fwd[3], OskActorPick *out);\nstatic f32 kes_before(const f32 eye[3], const f32 fwd[3]);\nstatic void door_find_target(const OskFrameView *v) {\n", 1),
+        ('            if (swing_for_hand(&SW.d[sw - 1u]) && !(gate_of_bars(',
+         '            if (!activation_off() && swing_for_hand(&SW.d[sw - 1u]) && !(gate_of_bars(', 1),
         ("    if (sw && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n",
          "    if (sw && !activation_off() && swing_for_hand(&SW.d[sw - 1u])) {\n        swing_target(sw);\n        return;\n    }\n", 1),
         ("    if ((QG.controls & OSK_QCTL_ACTIVATE) && !osk_dialogue_active() && (!DR.target || (QG.controls & OSK_QCTL_MOVEMENT)))\n",
@@ -83,8 +107,7 @@ FILES = {
         ("    f32 rad = ref->sphere[3] < 192.f ? ref->sphere[3] : 192.f;\n    if (got && hit.distance < t - rad) return;\n",
          "    f32 rad = ref->sphere[3] < 40.f ? ref->sphere[3] : 40.f;\n    if (got && hit.distance < t - rad) return;\n", 1),
         ("    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n",
-         "    OskActorPick kes_apk;\n"
-         "    const f32 kes_npc_d = !activation_off() && talk_pick(eye, fwd, &kes_apk) ? kes_apk.dist : 1e9f;\n"
+         "    const f32 kes_npc_d = !activation_off() ? kes_before(eye, fwd) : 1e9f;\n"
          "    if (got && hit.owner != OSK_COL_OWNER_NONE && hit.distance <= reach) {\n"
          "        if (kes_npc_d < hit.distance - 4.f) return;\n", 1),
         ("    const u32 sw = swing_pick(NULL, eye, fwd, reach, got ? hit.distance : 1e9f);\n",
@@ -117,6 +140,23 @@ FILES = {
          "    void kes_witems_hit(u32 ref);\n"
          "    kes_witems_hit(got_hit && hit.distance <= reach ? hit_ref(&hit, NULL) : 0u);\n"
          "    osk_witems_pick(eye, fwd, reach, occluder, &IT.target);\n", 1),
+        # whom the line meets on its way, and where: with the body's own width, 22, not the reach of the arms that people are picked with
+        # (Camilla at the player's side kept a bucket before his feet from being taken)
+        ("/* The one alive the crosshair is right on, whom the player could talk to, or talks to. */\n", """static f32 kes_before(const f32 eye[3], const f32 fwd[3]) {
+    OskActorPick pk;
+    OskActorState as;
+    const u32 ref = talk_pick(eye, fwd, &pk);
+    if (!ref) return 1e9f;
+    if (!osk_actors_get(ref, &as) || as.dragon || is_mountable_horse(ref, as.npc_id)) return pk.dist;
+    const f32 hl2 = fwd[0] * fwd[0] + fwd[1] * fwd[1], rad = as.cap_radius > 0.f && as.cap_radius < 22.f ? as.cap_radius : 22.f;
+    if (hl2 < 1e-4f) return pk.dist;
+    const f32 x = as.pos[0] - eye[0], y = as.pos[1] - eye[1], t = (x * fwd[0] + y * fwd[1]) / hl2;
+    const f32 cx = fwd[0] * t - x, cy = fwd[1] * t - y, z = eye[2] + fwd[2] * t - as.pos[2], m = cx * cx + cy * cy;
+    if (t <= 0.f || m > rad * rad || z < 0.f || z > (as.cap_height > 0.f ? as.cap_height : 128.f)) return 1e9f;
+    return fmaxf(0.f, t - sqrtf((rad * rad - m) / hl2));
+}
+/* The one alive the crosshair is right on, whom the player could talk to, or talks to. */
+""", 1),
         # suppress item/lever/seat targeting while hands are bound (activation_off), let living talkable NPCs win over items behind them,
         # and remove the 25-degree pitchless cone dead-zone in use_frame
         ("    if (DR.target || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || osk_dialogue_active() ||\n"
@@ -124,17 +164,14 @@ FILES = {
          "    if (DR.target || activation_off() || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || osk_dialogue_active() ||\n"
          "        (CB.ok && CB.pc.dead))\n        return;\n", 1),
         ("    if (IT.target.type != OSK_WTARGET_NONE && beast_barred(IT.target.ref)) memset(&IT.target, 0, sizeof IT.target);\n",
-         "    if (IT.target.type != OSK_WTARGET_NONE) {\n"
-         "        OskActorPick kes_lpk;\n"
-         "        if (talk_pick(eye, fwd, &kes_lpk) && kes_lpk.dist < IT.target.dist - 4.f) memset(&IT.target, 0, sizeof IT.target);\n"
-         "    }\n"
+         "    if (IT.target.type != OSK_WTARGET_NONE && kes_before(eye, fwd) < IT.target.dist - 4.f) memset(&IT.target, 0, sizeof IT.target);\n"
          "    if (IT.target.type != OSK_WTARGET_NONE && beast_barred(IT.target.ref)) memset(&IT.target, 0, sizeof IT.target);\n", 1),
         ("    if (!qs || DR.target || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || app_paused() ||\n"
          "        osk_dialogue_active() || (CB.ok && CB.pc.dead))\n        return;\n",
          "    if (!qs || DR.target || activation_off() || DR.phase != OSK_APP_TRANSITION_NONE || A.camera.mode == OSK_CAMERA_FREE || app_paused() ||\n"
          "        osk_dialogue_active() || (CB.ok && CB.pc.dead))\n        return;\n", 1),
         ("    if (osk_actors_pick(r.eye, r.fwd, 200.f, OSK_ACTOR_PICK_CONE, &pk) && pk.dist < u.dist + 16.f) return; /* somebody in front */\n",
-         "    if (talk_pick(r.eye, r.fwd, &pk) && pk.dist < u.dist + 16.f) return; /* somebody in front */\n", 1),
+         "    if (kes_before(r.eye, r.fwd) < u.dist + 16.f) return; /* somebody in front */\n", 1),
         # what hangs on hinges is solid, and swings (kes_hang.inc.h)
         ("static void phys_frame(f32 dt) {\n", "#include \"kes_hang.h\"\nstatic void phys_frame(f32 dt) {\n", 1),
         ("    app_phys_frame(A.col, paused ? 0.f : dt, A.player.pos);\n",
@@ -161,30 +198,6 @@ FILES = {
                 kes_hang_knock(bf.first_person ? F->view.cam_pos : head, to, osk_pcombat_reach(&CB.pc, &CB.gmst), power ? 420.f : 260.f);
             }
 """, 1),
-        # a bucket over somebody's head (kes_phys.inc.h)
-        ("static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\n",
-         "static int app_stealth_los(void *u, const f32 from[3], const f32 to[3]);\nstatic int kes_los(void *who, const f32 from[3], const f32 to[3]);\n", 1),
-        ("(app_detects_player(wref) && app_stealth_los(NULL, eye, peye))", "(app_detects_player(wref) && kes_los((void *)&wref, eye, peye))", 1),
-        ("static int cb_quiet(void);\n/* tgm:", """int kes_phys_hides(const f32 from[3], const f32 to[3]);
-static int kes_los(void *who, const f32 from[3], const f32 to[3]) { /* as app_stealth_los, and nothing loose before the eyes */
-    f32 eye[3];
-    if (!app_stealth_los(NULL, from, to)) return 0;
-    if (!osk_actors_head(*(const u32 *)who, eye)) return 1;
-    eye[2] += 5.f;
-    return !kes_phys_hides(eye, to);
-}
-static int cb_quiet(void);
-/* tgm:""", 1),
-        ("        u32 nl = 0;\n        static struct { u32 ref; f32 pos[3]; } now[32];\n", "        u32 nl = 0, balls = 0;\n        f32 ball[24][4];\n        static struct { u32 ref; f32 pos[3]; } now[32];\n", 1),
-        ("            app_phys_char(as[i].pos, as[i].cap_radius, as[i].cap_height, v);\n", """            app_phys_char(as[i].pos, as[i].cap_radius, as[i].cap_height, v);
-            if (dx * dx + dy * dy < 800.f * 800.f && balls < 23 && osk_actors_head(as[i].ref_id, ball[balls])) {
-                const f32 s = as[i].cap_height / 128.f;
-                ball[balls][2] += 5.f * s, ball[balls][3] = 7.5f * s, balls++;
-                if (ball[balls - 1][2] - as[i].pos[2] > 80.f * s) /* upright: the chest */
-                    memcpy(ball[balls], ball[balls - 1], sizeof ball[0]), ball[balls][2] -= 34.f * s, ball[balls][3] = 14.f * s, balls++;
-            }
-""", 1),
-        ("        memcpy(last, now, sizeof(now[0]) * nl);\n        nlast = nl;\n", "        memcpy(last, now, sizeof(now[0]) * nl);\n        nlast = nl;\n        void kes_phys_heads(const f32 (*ball)[4], u32 n);\n        kes_phys_heads((const f32 (*)[4])ball, balls);\n", 1),
         # SetScale, racks, feeding, the ride on Odahviing, gas and oil (kes_rules.inc.h, kes_rules_app.inc.h)
         ("static void looks_reset(void) {\n", "static void kes_scenes_reset(void); /* kes_rules_app.inc.h */\nstatic int kes_mount_begin(u32 dragon);\nstatic void looks_reset(void) {\n", 1),
         ("    worn_reset();\n    visual_reset();\n", "    kes_scenes_reset();\n    worn_reset();\n    visual_reset();\n", 1),
@@ -212,7 +225,8 @@ static int cb_quiet(void);
         ("        km_camera(s_clock.real), ak_camera(", "        kes_mount_camera(), km_camera(s_clock.real), ak_camera(", 1),
         ("static void km_body(OskBodyFrame *bf);\n", "static void km_body(OskBodyFrame *bf);\nstatic int kes_mount_frame(f32 dt); /* kes_rules_app.inc.h */\nstatic void kes_mount_body(OskBodyFrame *bf);\nstatic void kes_mount_camera(void);\nstatic int cb_quiet(void);\n", 1),
         # no arrest while a scene has the player
-        ("    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active()) {\n        const OskHold hold", "    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active() && !cb_quiet()) {\n        const OskHold hold", 1),
+        ('    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active()) {\n        u32 owes',
+         '    if (!frozen && !free_cam && !CB.pc.dead && !osk_dialogue_active() && !osk_ui_active() && !cb_quiet()) {\n        u32 owes', 1),
         ("    bf.grounded = A.player.grounded || A.player.wedged;\n", "    bf.grounded = A.player.grounded || A.player.wedged || kes_placed;\n", 1),
         ("static int snap_to_ground(f32 pos[3]) {\n", "extern int kes_placed;\nstatic int snap_to_ground(f32 pos[3]) {\n", 1),
         ("    const f32 height = width * 9.f / 16.f, up = 8000.f,", "    const f32 height = width / kes_aspect(), up = 8000.f,", 1),
@@ -225,14 +239,8 @@ static int cb_quiet(void);
         ("static void cb_voices(f32 dt, int quiet) {\n", "extern void kes_talk(u32 ref, f32 clock, f32 chance, f32 when);\nstatic void cb_voices(f32 dt, int quiet) {\n", 1),
         ("static void actors_frame(OskAppFrame *F, f32 dt) {\n", "static void kes_rules_frame(f32 dt);\nstatic void actors_frame(OskAppFrame *F, f32 dt) {\n", 1),
         ("    osk_actors_set_solid(solid_about(about) ? about : NULL);\n", "    osk_actors_set_solid(solid_about(about) ? about : NULL);\n    kes_rules_frame(dt);\n", 1),
-        # what scripts dress people in (kes_outfit.inc.h)
-        ("static struct { u32 ref; u8 rearms; } s_dress[8];\n", "static struct { u32 ref; u8 rearms; } s_dress[32];\n", 1),
-        ("    case OSK_QDO_BODY: osk_actors_body_changed(ref); return 1;\n",
-         "    case OSK_QDO_BODY: {\n        int kes_undressed(u32 ref);\n        osk_actors_body_changed(ref);\n        if (kes_undressed(ref)) dress_later(ref);\n        return 1;\n    }\n", 1),
-        ("static void loot_extra(u32 ref, OskInventory *inv, u32 *seed) {\n    OskQuestSys *qs = osk_quest_app_sys();\n    const OskRecLookup *t = ui_tab(\"UALI\");\n    if (!qs || !ref || ref == 0x14u) return;\n",
-         "void kes_outfit_into(u32 ref, OskInventory *inv, u32 old, u32 now);\nstatic void loot_extra(u32 ref, OskInventory *inv, u32 *seed) {\n    OskQuestSys *qs = osk_quest_app_sys();\n"
-         "    const OskRecLookup *t = ui_tab(\"UALI\");\n    if (!qs || !ref || ref == 0x14u) return;\n"
-         "    if (osk_quest_actor_outfit(qs, ref, 0)) kes_outfit_into(ref, inv, 0, osk_quest_actor_outfit(qs, ref, 0));\n", 1),
+        # more people at a time may be dressed by scripts
+        ('static struct { u32 ref; u8 rearms; } s_dress[16];\n', 'static struct { u32 ref; u8 rearms; } s_dress[32];\n', 1),
         # whom a stray spell strikes: it strikes back like one struck by a stray blade, unless they are friends (kes_rules.inc.h)
         ("    if (e->hostile && by && by->foe == c->ref_id && !c->foe) c->foe = e->caster,",
          "    int kes_takes_ill(OskQuestSys *qs, u32 struck, u32 by);\n"
@@ -241,44 +249,16 @@ static int cb_quiet(void);
         ("        ad.drawn = d[i].drawn && !ad.unarmed;\n", "        ad.drawn = (d[i].drawn || osk_quest_actor_state(qs, d[i].ref) & OSK_QAS_ALERT) && !ad.unarmed;\n", 1),
         ("    f32 near = 150.f + CB.caps[i].radius;\n", "    kes_talk(ref, CB.clock, cb_rand(), cb_rand());\n    f32 near = 150.f + CB.caps[i].radius;\n", 1),
         # what people say to what goes on, the player's voice, the law among friends, houses that are shut, guards (kes_say.inc.h)
-        ("static void perk_choice_frame(void);\nstatic int unlock(u32 ref, u32 level) {\n", """static void perk_choice_frame(void);
-/* kes_say.inc.h */
-static int kes_lets_be(u32 ref);
-static void kes_struck(f32 damage, int blocked);
-static u32 kes_swing(u32 ref);
-static u32 kes_idle_word(u32 i);
-static void kes_spares(OskCombatant *c);
-static void kes_falls(u32 victim);
-static u32 s_kes_slain; /* whom a crime was done to, when he cannot say so */
-static void kes_crime_words(OskCrimeKind kind, u32 victim);
-static int kes_picked_friend(u32 ref);
-static void kes_at_lock(u32 ref);
-static void kes_shouted(void);
-static int kes_free_here(const OskWorldItemTarget *t);
-static int kes_bed_free(u32 ref);
-static void kes_bumped(u32 i, int small);
-static int kes_busy(u32 ref);
-static int kes_told_to_go(void);
-static void kes_say_frame(f32 dt);
-static int unlock(u32 ref, u32 level) {
-""", 1),
+        ('static void perk_choice_frame(void);\nstatic int perk_choice_now(u32 ref);\nstatic int unlock(u32 ref, u32 level) {\n',
+         'static void perk_choice_frame(void);\nstatic int perk_choice_now(u32 ref);\n/* kes_say.inc.h */\nstatic int kes_lets_be(u32 ref);\nstatic u32 kes_idle_word(u32 i);\nstatic void kes_spares(OskCombatant *c);\nstatic void kes_falls(u32 victim);\nstatic void kes_crime_words(OskCrimeKind kind, u32 victim);\nstatic int kes_picked_friend(u32 ref);\nstatic void kes_at_lock(u32 ref);\nstatic void kes_shouted(void);\nstatic int kes_free_here(const OskWorldItemTarget *t);\nstatic int kes_bed_free(u32 ref);\nstatic void kes_bumped(u32 i, int small);\nstatic int kes_busy(u32 ref);\nstatic int kes_told_to_go(void);\nstatic void kes_say_frame(f32 dt);\nstatic int unlock(u32 ref, u32 level) {\n', 1),
         ("    else s_lock_ref = ref, s_lock_level = level;\n", "    else s_lock_ref = ref, s_lock_level = level, kes_at_lock(ref);\n", 1),
         ("continue; /* (not the horse that is stolen) */\n", "continue; /* (not the horse that is stolen) */\n        if (wref != victim_ref && kes_lets_be(wref)) continue;\n", 1),
-        ("    if (s_no_report) return -1;\n    u32 wits[", "    if (s_no_report) return -1;\n    kes_crime_words(kind, primary_ref ? primary_ref : s_kes_slain);\n    s_kes_slain = 0;\n    u32 wits[", 1),
-        ("    const int seen = app_crime_report_witnessed(app_current_hold(), killed ?", "    s_kes_slain = c->ref_id;\n    const int seen = app_crime_report_witnessed(app_current_hold(), killed ?", 1),
-        ("cb_shout(ref, OSK_FOURCC('A', 'T', 'C', 'K'));", "cb_shout(ref, kes_swing(ref));", 1),
+        ('    if (laws && victim && !wronged) return -1;\n', '    if (laws && victim && !wronged) return -1;\n    kes_crime_words(kind, victim);\n', 1),
         ("    if (!c || CB.clock < c->shout_at) return;\n", "    if (!c || (CB.clock < c->shout_at && what != OSK_FOURCC('P', 'O', 'A', 'T'))) return;\n", 1),
-        ("        cb_shout(t->ref_id, OSK_FOURCC('H', 'I', 'T', '_'));\n", "        cb_shout(t->ref_id, r.block_hit ? OSK_FOURCC('B', 'L', 'O', 'C') : OSK_FOURCC('H', 'I', 'T', '_'));\n", 1),
-        ("        cb_shout(c->ref_id, OSK_FOURCC('H', 'I', 'T', '_'));\n", "        cb_shout(c->ref_id, r.block_hit ? OSK_FOURCC('B', 'L', 'O', 'C') : OSK_FOURCC('H', 'I', 'T', '_'));\n", 1),
-        ("    if (!r.dodged && h.kind != OSK_HIT_BASH) flash_bleeds(r.damage);\n",
-         "    if (!r.dodged && h.kind != OSK_HIT_BASH) flash_bleeds(r.damage);\n    if (!r.dodged) kes_struck(r.damage, r.block_hit || r.blocked > 0.f);\n", 1),
-        ("flash_blow(from), flash_bleeds(osk_pcombat_take_hit(&CB.pc, &ah, from, &A.player, &CB.gmst).damage);",
-         "flash_blow(from);\n        const OskHitResult kr = osk_pcombat_take_hit(&CB.pc, &ah, from, &A.player, &CB.gmst);\n        flash_bleeds(kr.damage), kes_struck(kr.damage, kr.block_hit);", 2),
         ("            cb_calm(c->ref_id);\n            if (was) quest_on_combat(c->ref_id, 0);\n            OSK_LOGI(\"combat: %08x lets it go",
          "            if (was && !CB.pc.weapon_drawn && c->last_hit_t <= 60.f) kes_spares(c);\n            cb_calm(c->ref_id);\n            if (was) quest_on_combat(c->ref_id, 0);\n            OSK_LOGI(\"combat: %08x lets it go", 1),
         ("    if (!frozen && !free_cam) app_jail_frame(), app_trespass_frame(dt);\n", "    if (!frozen && !free_cam) app_jail_frame(), kes_say_frame(dt);\n", 1),
-        ("    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n",
-         "    if (kes_picked_friend(target_ref)) return;\n    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(hold, OSK_CRIME_PICKPOCKET, 0, target_ref);\n", 1),
+        ('    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(OSK_CRIME_PICKPOCKET, 0, target_ref, 1);\n', '    if (kes_picked_friend(target_ref)) return;\n    const OskHold hold = app_current_hold();\n    app_crime_report_witnessed(OSK_CRIME_PICKPOCKET, 0, target_ref, 1);\n', 1),
         ("        IT.target.owned = (u8)is_owned(IT.target.ref, IT.target.cell);\n", "        IT.target.owned = (u8)(is_owned(IT.target.ref, IT.target.cell) && !kes_free_here(&IT.target));\n", 1),
         ("} else if (!bed_barred(u.ref, u.base, is_owned(u.ref, DR.interior ? DR.interior_cell : 0))) {", "} else if (!bed_barred(u.ref, u.base, is_owned(u.ref, DR.interior ? DR.interior_cell : 0) && !kes_bed_free(u.ref))) {", 1),
         ("remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n", "remainderf(atan2f(-dx, -dy) - facing, 6.28318531f) * 57.29578f);\n        kes_bumped(i, pv < 250.f);\n", 1),
@@ -325,16 +305,6 @@ u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
     "app/app_visual.inc.h": [ # a crypt full of draugr: eyes, and the rest
         ("u32 ref[64], rfct[64], target[64];\n        f32 left[64], at[3];", "static u32 ref[256], rfct[256], target[256];\n        static f32 left[256];\n        f32 at[3];", 1),
         ("osk_quest_visuals(qs, ref, rfct, target, left, 64);", "osk_quest_visuals(qs, ref, rfct, target, left, 256);", 1),
-    ],
-    "world/world.c": [ # rooms joined with each other are one, as in the original: a doorway of one is a doorway of all (seen from the map room of Dragonsreach the sky stood in the door)
-        ("    if (!W.room_count || !(W.portal_count || linked)) {\n",
-         "    for (u32 k = 0; k < W.room_count; k++)\n"
-         "        for (u32 a = 0; a < W.room_count; a++)\n"
-         "            if (W.room_links[a] >> k & 1u) W.room_links[a] |= W.room_links[k] & ~((u64)1 << a);\n"
-         "    if (!W.room_count || !(W.portal_count || linked)) {\n", 1),
-        ("            u32 other = a == r ? b : b == r ? a : ROOM_NONE;\n",
-         "            const u64 one = W.room_links[r];\n"
-         "            u32 other = a == r ? b : b == r ? a : (a != ROOM_NONE && (one >> a & 1u)) ? b : (b != ROOM_NONE && (one >> b & 1u)) ? a : ROOM_NONE;\n", 1),
     ],
     "world/world_prop_havok.h": [ # the scaffold that holds a trap's rocks: it never broke, and they lay on it (its parts' ways: tools/patch_oskc.py)
         ("#define PH_ROW(word, axis,", """static const OskPropHavokSeq kPhScaffoldSeq[] = {PH_QUIET("Break", .3333f), PH_QUIET("Reset", 0.f)};
@@ -384,8 +354,8 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ('#include "app/fx_art.h"\n', '#include "app/fx_art.h"\n#include "actor/body_clips.h"\n#include "kes_parts.h"\n'
          'static int kes_rite(const OskMagicSpell *s, u32 what, int fired);\nstatic void kes_rite_over(void), kes_hits_frame(f32 dt);\nint kes_hit_shown(u32 target, u64 model);\nvoid kes_hits_reset(void);\nstatic void kes_spells_pass(void);\n'
          'void kes_spell_passes(const f32 p0[3], const f32 p1[3], f32 r, u32 by, const OskMagicSpell *s); /* kes_rules_app.inc.h */\n', 1),
-        ("            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos);\n        }\n",
-         "            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos), kes_spell_passes(flew[i] ? was[i] : p->origin, p->pos, 10.f, p->caster, p->spell);\n        }\n    kes_spells_pass();\n", 1),
+        ('            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos, p->spell ? p->spell->form_id : 0u);\n        }\n',
+         '            if (flew[i] || p->live) osk_quest_shot_passes(osk_quest_app_sys(), flew[i] ? was[i] : p->origin, p->pos, p->spell ? p->spell->form_id : 0u), kes_spell_passes(flew[i] ? was[i] : p->origin, p->pos, 10.f, p->caster, p->spell);\n        }\n    kes_spells_pass();\n', 1),
         ("        if (!h && out && both && s->art_body && osk_body_effects_xform(hw)) art_cast(", "        if (!h && out && both && s->art_body && kes_rite(s, what, fired)) art_release(&MA.body);\n"
          "        else if (!h) kes_rite_over();\n        if (!h && out && both && s->art_body && !kes_art_pieces(s->art_body) && osk_body_effects_xform(hw)) art_cast(", 1),
         ("            m->hand[c->dual ? 0 : h].fired != MA.prev_fired[h] && !(c->dual && h == 1)) {", "            m->hand[c->dual ? 0 : h].fired != MA.prev_fired[h] && !(c->dual && h == 1) && !kes_hit_shown(0, s->art_hit)) {", 1),
@@ -400,10 +370,6 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
          "            kes_spell_shows(id, s, e, caster_id, shown, !fire_forget);\n", 1),
     ],
     "app/app_grab.inc.h": [ # what is lifted stays in the hand when the button is let go, until it is pressed again: a thumb cannot do both
-        ("    u8 asked, corpse; ", "    u8 kept;\n    u8 asked, corpse; ", 1),
-        ("(hand && !down) || ", "(hand && GR.kept && (in->pressed & OSK_BTN_CROSS)) || ", 1),
-        ("            grab_drop();\n            return;\n        }\n        const f32 d[3]",
-         "            grab_drop();\n            in->pressed &= ~(u32)OSK_BTN_CROSS;\n            return;\n        }\n        if (!down) GR.kept = 1;\n        const f32 d[3]", 1),
         ("        if (!ref || osk_actors_pick(eye, fwd, 200.f, OSK_ACTOR_PICK_CONE, &(OskActorPick){0})) return; /* (somebody to talk to) */\n",
          "        if (!ref || talk_pick(eye, fwd, NULL)) return; /* (somebody to talk to) */\n", 1),
     ],
@@ -423,84 +389,15 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("{ return atomic_exchange_explicit(&s_flip_late_us, -1, memory_order_relaxed); }", "{ return kes_late(); }", 1), # whether there is time left
         ("    if (post || gfx_save_picture_wanted()) {\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n",
          "    if (post || gfx_save_picture_wanted()) {\n        kes_world_done();\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
-        ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_done();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
-    ],
-    "gfx/gfx_governor.h": [ # protect ground clutter & plants from governor pop-in out to ~37m
-        ("#define OSK_GOV_NEAR_UNITS 1600.0f", "#define OSK_GOV_NEAR_UNITS 2600.0f", 1),
+        ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_texts();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
     ],
     "gfx/vita/gfx_shadow.c": [ # people's & dragons' shadows: live every frame across 9 atlas slots (fits in depth_mem at 512/1024/2048)
         ("#define SH_MAX_CASTERS 2560u", "#define SH_MAX_CASTERS 4096u", 1),
-        ("#define SH_ATLAS_N     2u ", "#define SH_ATLAS_N     3u ", 1),
         ("#define SH_ST_MAX      2560u", "#define SH_ST_MAX      4096u", 1),
-        ("#define SH_LIVE_BLURS  6u ", "#define SH_LIVE_BLURS  12u", 1),
-        ("#define SH_LIVE_BUSY   12.0f", "#define SH_LIVE_BUSY   24.0f", 1),
-        ("#define SH_LIVE_FREE   4.0f ", "#define SH_LIVE_FREE   12.0f", 1),
         ("#define SH_ST_AT_MAX   700u ", "#define SH_ST_AT_MAX   1400u ", 1),
         ("S.quality == 1u ? 512u : 1024u;", "S.quality == 1u ? 512u : kes_shadow_res();", 1),
-        ("S.rt_tile = ok ? make_rt(S.tile, 8) : NULL;", "S.rt_tile = ok ? make_rt(S.tile, 16) : NULL;", 1),
-        ("#define SH_LIT_A_FRAME 1u ", "#define SH_LIT_A_FRAME 2u ", 1),
-        ("s_cast[total++] = (ShCaster){i, (large ? -1000.0f : 0.0f) + dcam + (sd->index_count < 450u ? 250.0f : 0.0f), dcam, 2};",
-         "s_cast[total++] = (ShCaster){i, (large ? -4000.0f : 0.0f) + dcam + (sd->index_count < 450u ? 250.0f : 0.0f), dcam, 2};", 1),
-        ("mv_gap = mover_quality() >= 3u ? 2u : (S.mv_behind ? 4u : 6u);", "mv_gap = S.stage != SH_IDLE ? 3u : kes_shadow_gap();", 2),
-        ("(mover_quality() >= 3u ? 3u : mv_gap)", "mv_gap", 1),
-        ("(all_now || mover_quality() >= 3u) ? SH_SLOTS : 2u;", "SH_SLOTS;", 1),
-        ("                list->shadow_dynamic_near, 0);\n", "                list->shadow_dynamic_near, 0);\n    mover_blur(SH_SLOTS + SH_TILES);\n", 1),
         # and of a map's tile only the piece they cover now, or did the last time: all of it, for four tiles, are seven screens' pixels
-        ("    int mv_behind;         /* more tiles than slots last time */\n", "    int mv_behind;         /* more tiles than slots last time */\n    ShPiece mv_was[2][SH_TILES], mv_now[SH_TILES], mv_both[SH_SLOTS];\n", 1),
-        ("static struct {\n    int ready;\n", """/* what movers cover of a tile, its first and last texels; x0 > x1: nothing */
-typedef struct { s16 x0, y0, x1, y1; } ShPiece;
-static const ShPiece k_nothing = {32767, 32767, -1, -1};
-static ShPiece piece_of_both(ShPiece a, ShPiece b) {
-    return (ShPiece){a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1};
-}
-static struct {
-    int ready;
-""", 1),
-        ("/* One tile of a box's lit map (t = SH_TILES: all of it) blurred", """/* A mover (its middle and extent in the box) into the pieces of the tiles it touches. Limbs reach out of the sphere of a body at rest. */
-static void piece_add(u32 mask, f32 x, f32 y, f32 e, int skinned) {
-    const f32 c = S.res * 0.5f, k = c - (f32)SH_RING, r = e * k * (skinned ? 1.3f : 1.0f) + 5.0f, mx = c + x * k, my = c - y * k;
-    for (u32 t = 0; t < SH_TILES; t++) {
-        if (!(mask >> t & 1u)) continue;
-        const f32 ox = (f32)(t % SH_GRID * S.tile), oy = (f32)(t / SH_GRID * S.tile), most = (f32)S.tile - 1.0f;
-        const f32 x0 = fmaxf(mx - r - ox, 0.0f), y0 = fmaxf(my - r - oy, 0.0f), x1 = fminf(mx + r - ox, most), y1 = fminf(my + r - oy, most);
-        if (x0 <= x1 && y0 <= y1) S.mv_now[t] = piece_of_both(S.mv_now[t], (ShPiece){(s16)x0, (s16)y0, (s16)x1, (s16)y1});
-    }
-}
-static const ShPiece *s_piece; /* the next lit_scene: only this */
-
-/* One tile of a box's lit map (t = SH_TILES: all of it) blurred""", 1),
-        ("    const int all = t == SH_TILES;\n    const u32 size = all ? S.res : S.tile;\n    SceGxmColorSurface cs;\n    if (!surface(&cs, SCE_GXM_COLOR_SURFACE_SWIZZLED, size, S.lit[b] +",
-         """    const int all = t == SH_TILES;
-    const u32 size = all ? S.res : S.tile;
-    const ShPiece *only = s_piece;
-    s_piece = NULL;
-    if (!only)
-        for (u32 i = all ? 0u : t; i < (all ? SH_TILES : t + 1u); i++) S.mv_was[b][i] = k_nothing;
-    else if (only->x0 > only->x1) return;
-    SceGxmColorSurface cs;
-    if (!surface(&cs, SCE_GXM_COLOR_SURFACE_SWIZZLED, size, S.lit[b] +""", 1),
-        ("    const f32 in = 1.0f / (f32)(slot >= 0 ? atlas_size() : S.res);\n",
-         "    if (only) sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_OUTSIDE, (u32)only->x0, (u32)only->y0, (u32)only->x1, (u32)only->y1);\n    const f32 in = 1.0f / (f32)(slot >= 0 ? atlas_size() : S.res);\n", 1),
-        ("                SH_BLUR_TAP * in);\n    sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n",
-         "                SH_BLUR_TAP * in);\n    if (only) sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_NONE, 0, 0, size - 1u, size - 1u);\n    sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
-        ("    for (u32 t = 0; t < SH_TILES; t++) rank[t] = 1e30f;\n", "    for (u32 t = 0; t < SH_TILES; t++) rank[t] = 1e30f, S.mv_now[t] = k_nothing;\n", 1),
         # who is ten metres away or more: with every third picture
-        ("            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", "            if (!all_now && rank[t] > 700.0f && S.mv_age[t] < 2u) continue;\n            const f32 k = rank[t] - 400.0f * (f32)S.mv_age[t] - (rank[t] <= near_cut ? SH_LIVE_FIRST : 0.0f);\n", 1),
-        ("        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, e);\n        if (!mask) continue;\n",
-         "        const f32 te = e * (s_cast[i].bucket == 2 ? 1.3f : 1.0f);\n"
-         "        const u32 mask = tiles_of(dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], te, te);\n        if (!mask) continue;\n"
-         "        piece_add(mask, dot3(B->ndc[0], c) + B->ndc[0][3], dot3(B->ndc[1], c) + B->ndc[1][3], e, s_cast[i].bucket == 2);\n", 1),
-        ("        sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_OUTSIDE, sx, sy, sx + ss - 1u, sy + ss - 1u);\n",
-         """        const ShPiece both = S.mv_both[k] = piece_of_both(S.mv_now[t], S.mv_was[b][t]);
-        S.mv_was[b][t] = S.mv_now[t];
-        if (both.x0 > both.x1) continue;
-        /* and three texels around it, for the blur */
-        sceGxmSetRegionClip(g_gfx.ctx, SCE_GXM_REGION_CLIP_OUTSIDE, sx + SH_PAD + (u32)both.x0 - 3u, sy + SH_PAD + (u32)both.y0 - 3u,
-                            sx + SH_PAD + (u32)both.x1 + 3u, sy + SH_PAD + (u32)both.y1 + 3u);
-""", 1),
-        ("        lit_scene(b, S.mv_slot[i], (int)i, last_of_box);\n", "        s_piece = &S.mv_both[i];\n        lit_scene(b, S.mv_slot[i], (int)i, last_of_box);\n", 1),
-        ("            const int last_of_box = (b != S.cur) && (S.mv_clear == 0);\n            lit_scene(b, t, -1, last_of_box);\n",
-         "            const int last_of_box = (b != S.cur) && (S.mv_clear == 0);\n            const ShPiece was = S.mv_was[b][t];\n            s_piece = &was, S.mv_was[b][t] = k_nothing;\n            lit_scene(b, t, -1, last_of_box);\n", 1),
     ],
     "gfx/vita/gfx_submit.c": [
         # what a metal mirrors is a draw of its own: small ones go without where there is no time
@@ -595,7 +492,6 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
     "game/physics.c": [ # loose things: this processor has the time to look at all that is near them (with 32 triangles the table itself was at times left out)
         ("#define MAX_TRIS 768", "#define MAX_TRIS 3072", 1),
         ("#define CACHE_TRIS 32 ", "#define CACHE_TRIS 128 ", 1),
-        ("#define CORNERS 16 ", "#define CORNERS 32 ", 1),
         ("#define GATHER_TRIS 320u", "#define GATHER_TRIS 2000u", 1),
         ("#define FIND_MAX 12u ", "#define FIND_MAX 24u ", 1),
         ("#define FIND_US 600u ", "#define FIND_US 3000u ", 1),
@@ -614,20 +510,18 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "        if (a_mob) shift(a, Ra, r, n, lam);\n        else if (!a->awake && !a->keyframed && deep > 1.f) wake_with_contacts(a, dt);\n", 1),
         ("        } else if (!b->awake && !b->keyframed && depth > 1.f) {\n", "        } else if (!b->awake && !b->keyframed && deep > 1.f) {\n", 1),
         # a round hollow thing has more than eight pieces: a bucket eleven, a kettle seventeen (tools/patch_oskc.py)
-        ("    u32 pfirst[8], pcount[8], npc = 1u;\n", "    u32 pfirst[24], pcount[24], npc = 1u;\n", 1),
-        ("        for (u32 g = 0; g < bn && npc < 8u;) {\n", "        for (u32 g = 0; g < bn && npc < 24u;) {\n", 1),
-        # people who stand still stop loose things, too, and those hide what is behind them (kes_phys.inc.h)
         ("static void contacts(Body *b, f32 h, u32 pass) {\n", "#include \"kes_phys.inc.h\"\nstatic void contacts(Body *b, f32 h, u32 pass) {\n", 1),
-        ("        /* Pass 2: body-world static contacts for ALL awake bodies", "        if (s_kes_balls) kes_heads_push(dt, h);\n        /* Pass 2: body-world static contacts for ALL awake bodies", 1),
     ],
-    "app/app_detect.inc.h": [
-        ("osk_stealth_line(&s_detect.gmst, &h, &w, app_stealth_los, NULL, &view);\n                    score", "osk_stealth_line(&s_detect.gmst, &h, &w, kes_los, (void *)&as[i].ref_id, &view);\n                    score", 1),
-        ("    const int line = osk_stealth_line(&s_detect.gmst, &h, &w, app_stealth_los, NULL, &view);\n", "    const int line = osk_stealth_line(&s_detect.gmst, &h, &w, kes_los, (void *)&a.ref_id, &view);\n", 1),
-    ],
+    "game/settings.c": [
+        ('    s->eye_height = 118.0f;      /* [ASSUMED] */\n',
+         '    s->eye_height = 120.5f;      /* where the first-person clips have Camera1st, standing (mt_idle, 1hm_idle ...) */\n', 1),
+        ('    s->sneak_eye_height = 80.0f; /* [ASSUMED] */\n',
+         '    s->sneak_eye_height = 86.4f; /* and crouched (sneakmtidle, sneakwalk_forward ...) */\n', 1),
+("s->radius = 24.0f;           /* [ASSUMED] */", "s->radius = 22.0f;           /* the skeleton's BSBound, as everybody else */", 1)],
     "game/player.c": [ # who is put somewhere stands there, and does not fall out of the loading screen
         ("void osk_player_place(", "int kes_placed; /* 1: put here (a load, a door), 2: and no ground below him; he stands until he really falls */\nvoid osk_player_place(", 1),
-        ("    p->grounded = 0;\n    p->in_jump = 0;\n    p->last_land_vz = 0.f;\n", "    p->grounded = 0;\n    kes_placed = 1;\n    p->in_jump = 0;\n    p->last_land_vz = 0.f;\n", 1),
-        ("    p->grounded = 1;\n    p->in_jump = 0;\n", "    p->grounded = 1;\n    kes_placed = 0;\n    p->in_jump = 0;\n", 1),
+        ('    p->in_jump = p->falling = p->flung = 0;\n    p->last_land_vz = 0.f;\n', '    p->in_jump = p->falling = p->flung = 0;\n    kes_placed = 1;\n    p->last_land_vz = 0.f;\n', 1),
+        ('    p->grounded = 1;\n    p->in_jump = p->falling = p->flung = 0;\n', '    p->grounded = 1;\n    kes_placed = 0;\n    p->in_jump = p->falling = p->flung = 0;\n', 1),
         ("        if (p->grounded) {\n            f32 move[3] = { p->vel[0] * dt, p->vel[1] * dt, 0 };\n",
          "        if (kes_placed == 1) {\n            OskSweepHit h;\n            kes_placed = 2;\n"
          "            if (!p->grounded && !p->in_jump && osk_collision_ground_probe(w, &cap, p->pos, 48.f, s->skin, &h) && ground_hit(w, &h, walk_cos)) {\n"
@@ -635,7 +529,24 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "        if (p->grounded) {\n            f32 move[3] = { p->vel[0] * dt, p->vel[1] * dt, 0 };\n", 1),
         ("    if (!p->grounded) p->ground_owner = OSK_COL_OWNER_NONE;\n", "    if (!p->grounded) p->ground_owner = OSK_COL_OWNER_NONE;\n    if (p->in_jump || p->vel[2] < -400.f) kes_placed = 0;\n", 1),
     ],
-    "game/player_body.c": [ # nor this: a blow struck while walking turns the hips too (kes_body.inc.h)
+    "game/player_body.c": [
+        ('    const int r1_drawn = f->first_person && !f->hidden && fp_drawn;\n    if (B.r1.ok && f->first_person && !f->hidden && (fp_drawn || !B.r1.model_valid)) {\n',
+         '    const int r1_drawn = f->first_person && !f->hidden && fp_drawn;\n    /* running with empty hands: nothing of him is drawn, but the clip (mt_runforward) lifts the eyes by two units at each step all the same */\n    const int kes_bob = f->first_person && !f->hidden && !fp_drawn && !f->sneaking && !f->swimming && (B.run_w > 0.f || B.sprint_w > 0.f);\n    if (B.r1.ok && f->first_person && !f->hidden && (fp_drawn || kes_bob || !B.r1.model_valid)) {\n', 1),
+        ('        if (B.r1.cam_bone >= 0 && r1_drawn) {\n',
+         '        if (B.r1.cam_bone >= 0 && (r1_drawn || kes_bob)) {\n', 1),
+        ('B.head_on = (u8)r1_drawn;',
+         'B.head_on = (u8)(r1_drawn || kes_bob);', 1),
+        ('    if (!r1_drawn) B.head_on = 0;\n',
+         '    if (!r1_drawn && !kes_bob) B.head_on = 0;\n', 1),
+       
+        ("swings && swung ? (now == OSK_BODY_ACT_POWER ? 0.05f", "swings && swung ? (now == OSK_BODY_ACT_POWER ? 0.09f", 1),
+        ("    B.act_w = approach(B.act_w, want_act, 8.f, dt);\n", "    if (!kes_act_step(f, dt)) B.act_w = approach(B.act_w, want_act, 8.f, dt);\n", 1),
+        ("            rig_pose(&B.r3, f, armed, dt);\n", "            rig_pose(&B.r3, kes_act_frame(f), armed, dt);\n", 1),
+        ("        rig_pose(&B.r1, f, fp_armed || !B.torch.ok, dt);\n", "        rig_pose(&B.r1, kes_act_frame(f), fp_armed || !B.torch.ok, dt);\n", 1),
+        ("    B.swim_w = approach(B.swim_w, f->swimming ? 1.f : 0.f, 4.f, dt);\n", "    B.swim_w = approach(B.swim_w, f->swimming ? 1.f : 0.f, 5.f, dt); /* SwimStart, SwimStop */\n", 1),
+        ("        B.swim_go = approach(B.swim_go, go ? 1.f : 0.f, 4.f, dt);\n", "        B.swim_go = approach(B.swim_go, go ? 1.f : 0.f, 2.f, dt); /* Swim_Behavior: 0.5secondBlend */\n", 1),
+        ("    B.walk_w = approach(B.walk_w, want_walk, 8.f, dt);\n", "    B.walk_w = approach(B.walk_w, want_walk, kes_walk_rate(f, want_walk), dt);\n", 1),
+        ("    B.sprint_w = approach(B.sprint_w, want_sprint, 6.f, dt);\n", "    B.sprint_w = approach(B.sprint_w, want_sprint, 5.f, dt); /* SprintSyncBlendTransition */\n", 1), # nor this: a blow struck while walking turns the hips too (kes_body.inc.h)
         ("    int spine, spines[3];\n", "    int spine, spines[3], hips, thigh[2];\n", 1),
         ("    r->spine = r->spines[0] = spine;\n",
          "    r->spine = r->spines[0] = spine;\n    r->hips = find_bone(&r->skel, \"NPC Pelvis [Pelv]\");\n"
@@ -674,7 +585,7 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("""    B.t_land += dt;
     if (B.t_land > 0.35f) B.land_w = approach(B.land_w, 0.f, 4.f, dt);
     B.air_w = approach(B.air_w, eff_ground ? 0.f : 1.f, 8.f, dt);
-""", "    B.air_w = approach(B.air_w, eff_ground ? 0.f : 1.f, eff_ground ? 8.f : 5.f, dt);\n", 1),
+""", "    B.air_w = approach(B.air_w, eff_ground ? 0.f : 1.f, eff_ground ? 10.f : 5.f, dt);\n", 1),
     ],
     "game/mount.c": [ # nor this: a horse that skips over a kerb or down a bank gallops on; it falls where the ground is gone
         ("        m->grounded = b->grounded, m->swimming = b->swimming;\n",
@@ -721,12 +632,14 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         # (these two from the Skyrim.ini the game comes with)
         ("#define SS_MENU_FADE_IN 0.5f ", "#define SS_MENU_FADE_IN 1.0f ", 1), ("#define SS_MENU_FADE_OUT 0.5f ", "#define SS_MENU_FADE_OUT 3.0f ", 1)],
     "game/camera.c": [("tan_y * s->aspect", "tan_y * kes_aspect()", 1),
+        ('void osk_camera_update(OskCamera *c, const OskPlayer *player, const OskCollisionWorld *w, f32 dt) {\n',
+         '/* The eyes go down into the crouch and up again in 0.2 s (every SneakStart and SneakStop of the first-person graphs); they jumped. */\nstatic f32 kes_eye_height(const OskPlayer *p, int fresh, f32 dt) {\n    static f32 down;\n    const f32 to = p->sneaking ? 1.f : 0.f, step = dt / 0.2f;\n    down = fresh ? to : down < to ? gm_minf(to, down + step) : gm_maxf(to, down - step);\n    if (p->seat_eye[2] > 0.f) return p->seat_eye[2];\n    const f32 k = down * down * (3.f - 2.f * down);\n    return (p->settings->eye_height + (p->settings->sneak_eye_height - p->settings->eye_height) * k) * p->height_scale;\n}\nvoid osk_camera_update(OskCamera *c, const OskPlayer *player, const OskCollisionWorld *w, f32 dt) {\n', 1),
+        ('    osk_player_render_pos(player, feet);\n    /* smooth the vertical jumps',
+         '    osk_player_render_pos(player, feet);\n    const f32 kes_eyes = kes_eye_height(player, !c->has_smooth, dt);\n    /* smooth the vertical jumps', 1),
+        ('c->smooth_z + osk_player_eye_height(player) };',
+         'c->smooth_z + kes_eyes };', 1),
         # with a weapon out it goes behind him, higher and farther off (TESV.exe fOverShoulderCombatPosX 0, PosZ 20, AddY -100, fShoulderDollySpeed 3)
-        ("    if (c->mode == OSK_CAMERA_FIRST) {\n        gm_copy(c->pos, pivot);\n",
-         "    static f32 out;\n    out += ((player->weapon_drawn && !c->sitting ? 1.f : 0.f) - out) * (1.f - expf(-3.f * dt));\n"
-         "    if (c->mode == OSK_CAMERA_FIRST) {\n        gm_copy(c->pos, pivot);\n", 1),
-        ("    behind(c, pivot, s->shoulder_x, s->shoulder_z, c->zoom, w, dt);\n",
-         "    behind(c, pivot, s->shoulder_x * (1.f - out), s->shoulder_z + (20.f - s->shoulder_z) * out, c->zoom + 100.f * out, w, dt);\n", 1)],
+        ],
     "app/mover_shadows.c": [("wd = h * 960.f / 544.f", "wd = h * kes_aspect()", 1)],
     "fx/particles.c": [(RATIO, "kes_aspect()", 3)],
     "gfx/gxmcheck/gxc_programs.c": [("#define PROGRAMS 1024u", "#define PROGRAMS 2048u", 1)], # 1.3.0 has 1041
@@ -771,13 +684,13 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         ("    gc.main_gpu_bytes = 96u << 20;", "    gc.main_gpu_bytes = kes_quality_pool() << 20;", 1),
         # the launcher's quality.txt says only how large the screen is: the setting Graphics Mode decides the rest
         # (and that is the slider Graphics Quality now, kes_quality.c)
-        ("            s_q_own = qf || df;\n", "            s_q_own = (qf && !kes_only_size(qt)) || df;\n            if (!s_q_own) s_kes_key = kes_quality_key(0), kes_quality(&Q);\n", 1),
-        ("static void apply_settings(void) {\n", "static int s_kes_key;\nstatic void apply_settings(void) {\n", 1),
-        ("    if (!s_q_own && Q.id != (u32)osk_quality_mode(st->mode)) {\n        osk_quality_preset(&Q, osk_quality_mode(st->mode));\n",
-         "    if (!s_q_own && s_kes_key != kes_quality_key(st->mode)) {\n        const u32 kes_size[2] = {Q.render_w, Q.render_h};\n        s_kes_key = kes_quality_key(st->mode);\n"
-         "        osk_quality_preset(&Q, OSK_QUALITY_M3);\n        kes_quality(&Q);\n        Q.render_w = kes_size[0], Q.render_h = kes_size[1];\n", 1),
-        ("        if (s_backdrop != 1) osk_ui_swf_draw_box();\n",
-         "        if (kes_rate_text()) osk_gfx_debug_text(8, 8, 0xff40e0ffu, \"%s\", kes_rate_text());\n        if (s_backdrop != 1) osk_ui_swf_draw_box();\n", 1),
+        ('            s_q_own = qf || df;\n',
+         '            s_q_own = (qf && !kes_only_size(qt)) || df;\n            if (!s_q_own) kes_quality(&Q);\n', 1),
+        ('    osk_quality_preset(&q, osk_quality_mode(st->mode));\n    osk_quality_mountains(&q, st->fine_mountains);\n',
+         '    kes_quality_key(st->mode);\n    osk_quality_preset(&q, OSK_QUALITY_M3);\n    osk_quality_mountains(&q, st->fine_mountains);\n    kes_quality(&q);\n    q.render_w = Q.render_w, q.render_h = Q.render_h;\n', 1),
+        # the frame counter: as large as the menus' text
+        ('"$EverywhereMediumFont", 16.5f, 830.f + (f32)at[i][0], 6.f + (f32)at[i][1], 120.f, 1,',
+         '"$EverywhereMediumFont", 16.5f * kes_ui_size(), 950.f - 120.f * kes_ui_size() + (f32)at[i][0] * kes_ui_size(), 6.f + (f32)at[i][1] * kes_ui_size(), 120.f * kes_ui_size(), 1,', 1),
         # the character creator (kes_creator.c)
         ("static void rm_draw(void) {\n", "static void rm_draw(void) {\n    kes_ui_as_is(kes_creator());\n", 1),
         ("    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n", "    for (u32 i = 0; i < s_rm_list.quad_count; i++) hud_quad(&s_rm_list.quads[i], s_rm_img, 4, 2);\n    kes_ui_as_is(0);\n", 1),
@@ -867,7 +780,7 @@ static int kes_prop_sample(const Prop *p, const OskPropTrack *t, f32 at, f32 m[1
         ("    const s32 i = force > 0.f ? loose_at(at, reach) : -1;\n", "    if (M.ok && hang_blow(at, dir, force, whole ? reach * 0.5f : reach, whole)) return 1;\n    const s32 i = force > 0.f ? loose_at(at, reach) : -1;\n", 1),
         ("    const s32 best = loose_at(at, reach);\n    if (best < 0) return 0;\n", "    if (M.ok) hang_hit(at, vel, reach);\n    const s32 best = loose_at(at, reach);\n    if (best < 0) return 0;\n", 1),
         ("                if (touched(k, ch)) body_of(M.near[i], 0);\n", "                if (touched(k, ch)) {\n                    body_of(M.near[i], 0);\n                    if (j == 0) s_kes_walked = M.near[i] + 1u;\n                }\n", 1),
-        ("void app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", "static u32 s_kes_walked;\nvoid app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3]) {\n", 1),
+        ('void app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3], u32 who) {\n', 'static u32 s_kes_walked;\nvoid app_phys_char(const f32 feet[3], f32 radius, f32 height, const f32 vel[3], u32 who) {\n', 1),
         (END, """int kes_knocked(void);
 int kes_knocked(void) {
     const Cand *k = s_kes_walked && s_kes_walked <= M.ncand ? &M.cand[s_kes_walked - 1u] : NULL;
@@ -889,28 +802,9 @@ int kes_knocked(void) {
         ("    OskStoryEvent ev = {OSK_FOURCC('A', 'D', 'I', 'A'), PLAYER_REF, actor, osk_quest_player_location(D.qs), 0, 0, 0, 0};\n"
          "    osk_quest_story_event(D.qs, &ev);\n", "", 2),
         # and who is spoken to stops what he was saying: his greeting went on under his answer, in two voices of his at once
-        ("void osk_dialogue_activated(u32 actor) { D.activated = actor; }\n",
-         """static void speech_cut(u32 speaker) {
-    struct Speech *s = speech_of(speaker);
-    if (!s) return;
-    const u32 info = s->info;
-    const int scene = s->scene;
-    if (s->voice) osk_audio_stop(s->voice, 0.1f);
-    s->speaker = 0, s->voice = 0;
-    if (scene) D.sub_text[0] = 0, D.sub_speaker[0] = 0, D.sub_left = 0.f;
-    else fragment(info, speaker, OSK_SCR_FK_END);
-}
-void osk_dialogue_activated(u32 actor) { D.activated = actor; }
-""", 1),
-        ("    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n",
-         "    speech_cut(actor);\n    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n", 2),
+        ('    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n', '    if (speech_of(actor)) speech_cut(speech_of(actor)); /* his greeting went on under his answer */\n    memset(&D.view, 0, sizeof D.view);\n    D.view.emotion = -1;\n    D.speaker = actor;\n', 2),
         # the reactions the game has lines for (kes_say.inc.h): the engine knew four of them by names that are not in the game
-        ("OSK_FOURCC('R', 'E', 'F', 'U'), OSK_FOURCC('M', 'R', 'E', 'F'), OSK_FOURCC('F', 'E', 'X', 'T')};\n", """OSK_FOURCC('R', 'E', 'F', 'U'), OSK_FOURCC('M', 'R', 'E', 'F'), OSK_FOURCC('F', 'E', 'X', 'T'),
-#define KES4(a) (u32)(a)[0] | (u32)(a)[1] << 8 | (u32)(a)[2] << 16 | (u32)(a)[3] << 24
-                                KES4("ACAC"), KES4("STEA"), KES4("STFN"), KES4("ASNC"), KES4("MUNC"), KES4("PICC"), KES4("PICN"), KES4("PICT"), KES4("TRAN"), KES4("TITG"),
-                                KES4("OBCO"), KES4("PCSH"), KES4("SWMW"), KES4("FIWE"), KES4("PIRN"), KES4("ZKEY"), KES4("KNOO"), KES4("STOF"), KES4("LOOB"), KES4("PURS"),
-                                KES4("WTCR"), KES4("NOTI"), KES4("DFDA"), KES4("BREA"), KES4("OUTB"), KES4("ENBZ"), KES4("EXBZ"), KES4("LWBS")};
-""", 1),
+        ("                                OSK_FOURCC('L', 'W', 'B', 'S')};\n", '                                OSK_FOURCC(\'L\', \'W\', \'B\', \'S\'),\n#define KES4(a) (u32)(a)[0] | (u32)(a)[1] << 8 | (u32)(a)[2] << 16 | (u32)(a)[3] << 24\n                                KES4("ACAC"), KES4("STEA"), KES4("STFN"), KES4("ASNC"), KES4("MUNC"), KES4("PICC"), KES4("PICN"), KES4("PICT"), KES4("TRAN"), KES4("TITG"),\n                                KES4("OBCO"), KES4("PCSH"), KES4("SWMW"), KES4("FIWE"), KES4("PIRN"), KES4("ZKEY"), KES4("KNOO"), KES4("STOF"), KES4("LOOB"), KES4("PURS"),\n                                KES4("WTCR"), KES4("NOTI"), KES4("DFDA")};\n', 1),
         ("    struct { u32 speaker, sub; u8 now; } ask[8];\n", "    struct { u32 speaker, sub; u8 now; u32 on; } ask[8]; /* on: whom it is about, 0 the player */\n", 1),
         ("static int said_lately(u32 info, f32 within);\nstatic f32 game_hour(void);\n", """static int kes_info_ok(u32 info_form, const OskRecInfo *in, u32 quest, u32 speaker, u32 on) {
     if (!on) return info_ok(info_form, in, quest, speaker);
@@ -922,9 +816,8 @@ static int said_lately(u32 info, f32 within);
 static f32 game_hour(void);
 """, 1),
         ("(f32)in->reset_hours)) && info_ok(f, in, d->quest, speaker)) {\n                D.look.cand", "(f32)in->reset_hours)) && kes_info_ok(f, in, d->quest, speaker, D.ask[0].on)) {\n                D.look.cand", 1),
-        ("            if (!now || i == 0) return 0;\n            D.ask[i].sub = subtype, D.ask[i].now = 1;\n",
-         "            if (!now) return 0;\n            if (i == 0 && D.look.on) continue; /* (a line is being looked for already: this one after it) */\n            D.ask[i].sub = subtype, D.ask[i].now = 1, D.ask[i].on = s_kes_on;\n", 1),
-        ("D.ask[D.nask].now = (u8)now;\n", "D.ask[D.nask].now = (u8)now, D.ask[D.nask].on = s_kes_on;\n", 1),
+        ('            if (!now || (i == 0 && speaker != PLAYER_REF)) return 0;\n            if (i == 0) D.look.on = 0;\n            D.ask[i].sub = subtype, D.ask[i].now = 1;\n', '            if (!now) return 0;\n            if (i == 0 && D.look.on && speaker != PLAYER_REF) continue; /* (a line is being looked for already: this one after it) */\n            if (i == 0) D.look.on = 0;\n            D.ask[i].sub = subtype, D.ask[i].now = 1, D.ask[i].on = s_kes_on;\n', 1),
+        ('D.ask[at].now = (u8)now;\n', 'D.ask[at].now = (u8)now, D.ask[at].on = s_kes_on;\n', 1),
         ("int osk_dialogue_bark(u32 speaker, u32 subtype, int now) {\n", "static u32 s_kes_on;\nint osk_dialogue_bark(u32 speaker, u32 subtype, int now) {\n", 1),
         ("static void bark_done(void) {\n", """int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on);
 int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on) { /* what it says is about somebody else than the player */
@@ -934,7 +827,6 @@ int kes_bark_on(u32 speaker, u32 subtype, int now, u32 on) { /* what it says is 
 }
 static void bark_done(void) {
 """, 1),
-        ("    OSK_LOGI(\"dialogue: %s says \\\"%s\\\" (%08x, sound", "#ifndef OSK_HOST\n    if (speaker != PLAYER_REF) /* (every breath he takes) */\n#endif\n    OSK_LOGI(\"dialogue: %s says \\\"%s\\\" (%08x, sound", 1),
     ],
     "ui/ui_swf_magic.c": [("    char fx[700];\n", "    char fx[2000];\n", 1)],
     "ui/ui_craft_magic.c": [("    char fx[400] = \"\", name", "    char fx[2000] = \"\", name", 1), ("    char found[900], fx", "    char found[2000], fx", 1)],
@@ -1025,7 +917,34 @@ static void bark_done(void) {
         ("clampf(hud, 1.f, OSK_HUD_SCALE_MAX)", "clampf(hud * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
         ("clampf(subtitles, 1.f, OSK_HUD_SUBTITLE_SCALE_MAX)", "clampf(subtitles * kes_ui_size(), 1.f, fmaxf(OSK_HUD_SUBTITLE_SCALE_MAX, 1.2f * kes_ui_size()))", 1),
     ],
+    "actor/actor_fight.inc.h": [("a->guard_w = approach(a->guard_w, guard_up(a) ? 1.f : 0.f, dt / FT_GUARD_EASE);", "a->guard_w = approach(a->guard_w, guard_up(a) ? 1.f : 0.f, dt / (guard_up(a) ? 0.25f : FT_GUARD_EASE)); /* BlockStartBlendTransition_NPC; down: blendDefault */", 1),],
     "actor/actor.c": [
+        ('            static const f32 kRun[4] = {0.f, 0.45f, 1.f, 0.2f};\n',
+         '            static const f32 kRun[4] = {0.f, 0.65f, 1.f, 0.15f}; /* fJogSpeedInterpolation.., fFastWalkInterpolation.. */\n', 1),
+        ("    u8 look_sub[MAX_BONES];     /* A1+LookIK:", "    s8 kes_lk;                  /* its row of kKesLooks (kes_look.inc.h), -1 none */\n    s16 kes_lb[6];\n    u8 kes_sub[MAX_BONES];\n    u8 look_sub[MAX_BONES];     /* A1+LookIK:", 1),
+        ("    f32 look_cur;                  /* smoothed head yaw */\n",
+         "    f32 look_cur;                  /* smoothed head yaw */\n    f32 kes_look[6][3], kes_ld[3]; /* which way each bone of the chain faces, in its own axes; where to, in the body's */\n    u8 kes_look_on, kes_look_is;\n", 1),
+        ("static void look_bones(AnimSet *S) {\n",
+         "static void kes_look_bones(AnimSet *S), kes_still_open(void), kes_look_pose(Actor *a, const AnimSet *S, OskAnimMat34 *m);\nstatic void look_bones(AnimSet *S) {\n", 1),
+        ("    look_bones(S);\n", "    look_bones(S);\n    kes_look_bones(S), kes_still_open();\n", 1),
+        ("            const f32 eff_yaw = a->look_cur * a->look_w;\n            const f32 eff_pitch = a->look_pcur * a->look_w + g_nod;\n", "            kes_look_pose(a, S, a->model);\n", 1),
+        ("            if (S->head_bone >= 0 && (a->look_w > 0.01f || fabsf(g_nod) > 0.005f) &&\n                fabsf(eff_yaw) + fabsf(eff_pitch) > 0.005f) /* Spine+Neck+Head+Eye LookIK */\n"
+         "                look_apply(S, a->model, eff_yaw, eff_pitch, riding_clip(a) ? a->look_base[0] : 0.f);\n",
+         "            if (S->head_bone >= 0 && fabsf(g_nod) > 0.005f) look_apply(S, a->model, 0.f, g_nod, riding_clip(a) ? a->look_base[0] : 0.f); /* (he speaks) */\n", 1),
+        ("static void head_track(Actor *a,", "#include \"kes_look.inc.h\"\n__attribute__((unused)) static void head_track(Actor *a,", 1),
+        ("        head_track(a, player, player_dz, spk, nspk, dt);", "        kes_head_track(a, player, player_dz, spk, nspk, dt);", 1),
+        ("                f32 w = a->combat == 2 ? 1.f : a->combat_t < 0.15f ? a->combat_t / 0.15f\n                        : a->combat_t > cend - 0.15f ? (cend - a->combat_t) / 0.15f : 1.f;\n",
+         "                const f32 w = 1.f; /* (fade_into leads it in and out) */\n", 1),
+        ("            fade_into(a, S, b, of, a->q_once && !a->q_loop ? a->qi_t : 1e9f);\n",
+         "            const int kes_fights = c && !(a->q_once && a->qi_slot >= 0) && !(of & 0xffffu);\n            if (kes_fights) of |= kes_blow_of(a);\n"
+         "            fade_into(a, S, b, of, kes_fights ? a->combat_t : a->q_once && !a->q_loop ? a->qi_t : 1e9f);\n", 1),
+        ("#define FADES 12 ", "#define FADES 24 ", 1),
+        ("#define FADE_TIME 0.3f\n", "#define FADE_TIME 0.3f\n#include \"kes_fades.inc.h\"\n", 1),
+        ("            f->t = 0.f, f->len = FADE_TIME;\n", "            f->t = 0.f, f->len = kes_fade_s(a, S, a->fade_of, of);\n", 1),
+        ("    if (G.fades) G.tracked += sizeof(Fade) * FADES;\n", "    if (G.fades) G.tracked += sizeof(Fade) * FADES;\n    kes_fades_open();\n", 1),
+        ("#define BLEED_BLEND_S 0.35f", "#define BLEED_BLEND_S 0.2f", 1), # the people's graphs: blendDefault
+        ("#define SNEAK_BLEND_S 0.35f", "#define SNEAK_BLEND_S 0.2f", 1), # the people's graphs: blendDefault
+        ("#define SWIM_BLEND_S 0.35f", "#define SWIM_BLEND_S 0.2f", 1), # the people's graphs: blendDefault
         # people blink (kes_lids.inc.h)
         ("    JawEntry *jaw;            /* [JAW_ENTRIES] (heap) when jaw_n */\n",
          "    JawEntry *jaw;            /* [JAW_ENTRIES] (heap) when jaw_n */\n    u32 lid_n;\n    struct KesLid *lid;\n", 1),
@@ -1076,6 +995,7 @@ static void off_the_wall(Actor *a, const OskCollisionWorld *col, const OskBody *
     if (in < 2.f || there < 2.f) return;
     f32 step = in < there ? in : 0.5f * (in + there);
     if (step > 60.f * dt) step = 60.f * dt;
+    if (!behind && kes_nosed(a, dt)) return; /* (who walks no faster than that walked on the spot there for good: the bear, the skeever, a cow slowing down) */
     f32 p[3] = {a->pos[0] + (behind ? step : -step) * fwd[0], a->pos[1] + (behind ? step : -step) * fwd[1], a->pos[2]};
     s_sep_of[0] = a;
     if (sep_ground((void *)(uintptr_t)col, 0, p)) memcpy(a->pos, p, sizeof a->pos);
@@ -1100,16 +1020,8 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("{0x00105829u, FU_WRITE_CHAIR},", "{0x00105828u, FU_WRITE_CHAIR}, {0x00105829u, FU_WRITE_CHAIR_R},", 1),
         ("use <= FU_WRITE_CHAIR); }", "use <= FU_WRITE_CHAIR_R); }", 1),
         # people walk, unless their package says how fast (PKDT 0x2000: the speed beside it is only then meant; "run" stands there by default)
-        ("    a->speed_class = p ? p->speed : 0;\n", "    a->speed_class = p && p->pkdt_flags & 0x2000u ? p->speed : 0;\n", 1),
-        ("            if (d > 1500.f && want_run < 0.45f && !a->q_dir) want_run = 0.45f;\n", "", 1),
         # he keeps a seat or his work for a while (kes_sides.inc.h), and the table until he has eaten
-        ("a->furn_timer = 20.f + 40.f * rng_f(&a->rng);", "a->furn_timer = kes_sits_for(a);", 2),
-        ("(a->q_rests == OSK_ACTOR_REST_SLEEP || a->q_rests == OSK_ACTOR_REST_SIT) : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->furn_use == FU_BEAR_LIES) return 1;",
-         "a->q_rests : a->proc == OSK_PROC_SLEEP || a->proc == OSK_PROC_SIT || a->proc == OSK_PROC_EAT || a->furn_use == FU_BEAR_LIES) return 1;", 1),
         # he strolls to a spot on the mesh, not up to 128 units beside it: that was in the table, in the shelves or in the wall
-        ("if (len >= 32.f && osk_nav_locate(p, &nz) &&", "if (len >= 32.f && osk_nav_over(p, &nz) &&", 1),
-        ("        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n", "        a->q_dir = a->q_down = 0; /* back to the schedule (re-picked at once) */\n"
-         "        if (a->home_radius < G.cfg.wander_radius) a->home_radius = G.cfg.wander_radius; /* (who has none: not on the spot where the quest had him) */\n", 1),
         # held up by a table he trembled for three seconds (knee and chest looked at by turns, a step in and pushed out): both, while he touches it
         ("    for (int i = 0; i < 2; i++) {\n        if (turns && (G.frame + (a->ref_id >> 1) & 1u) == (u32)i) continue; /* far off: one of the two a frame */\n        const f32 h = i ? h0 + side[k & 3u] : h0, d[3] = {sinf(h), cosf(h), 0.f};\n"
          "        const f32 o[3] = {a->pos[0], a->pos[1], a->pos[2] + (k >> 2 & 1u ? 1.75f * knee : knee)};\n",
@@ -1151,26 +1063,10 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "            break;\n"
          "        }\n"
          "        if (!can_walk) { a->mode = MODE_IDLE; a->timer = 2.f; break; }\n", 1),
-        # who patrols walks his round (kes_round.inc.h)
-        ("    f32 q_ease[4], q_ease_t, q_ease_s;", "    f32 kes_to[3], kes_h, kes_stay, kes_been; /* his round: the point he goes to or stands at */\n    f32 kes_ask;\n    u32 kes_at, kes_pack;\n"
-         "    f32 kes_from[2];\n    u8 kes_kind, kes_tries, kes_lost, kes_used, kes_end;\n    f32 q_ease[4], q_ease_t, q_ease_s;", 1),
-        ("static int combat_behave(Actor *a, const OskCollisionWorld *col, f32 dt);\n", "u32 kes_round_next(u32 ref, u32 pack, u32 node, const f32 at[3], f32 o[6], u32 where[2]);\nu32 kes_own_round(u32 ref, u32 npc, f32 hour);\n"
-         "#include \"kes_round.inc.h\"\nstatic int combat_behave(Actor *a, const OskCollisionWorld *col, f32 dt);\n", 1),
-        ("        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", "        if (can_walk && kes_round(a, col, dt, &want_turn)) break;\n        a->timer -= dt;\n        if (a->timer <= 0.f) {\n            if (!can_walk ||", 1),
+        # who patrols walks his round
+        ('    f32 q_ease[4], q_ease_t, q_ease_s;',
+         '    f32 kes_from[2]; /* where the way ended the last time */\n    f32 q_ease[4], q_ease_t, q_ease_s;', 1),
         # where a quest has somebody he moves about there, not where his day would have had him, nor to bed because it is night
-        ("            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
-         "                /* an animal has no packages here: what is put down near it is for it. The bear's says nothing but to lie there */\n"
-         "                const int beast = S->beast_use >= 0, marker = S->beast_use == FU_BEAR_LIES;\n"
-         "                u32 mask = beast ? 1u << OSK_FURN_OTHER : furn_kinds_for(a->proc);\n"
-         "                int need = marker || (!beast && a->proc != OSK_PROC_SANDBOX && a->proc != OSK_PROC_IDLE_MARKER);\n",
-         "            if (a->q_dir == 1) memcpy(a->home, a->q_goal, sizeof a->home), a->home_radius = a->q_radius < 512.f ? a->q_radius : 512.f;\n"
-         "            { /* F5: furniture: sleep / sit / eat packages always look for it, sandboxing actors half of the time */\n"
-         "                const int beast = S->beast_use >= 0, marker = S->beast_use == FU_BEAR_LIES;\n"
-         "                const u8 kes_proc = a->q_dir == 1 ? (u8)kes_roams(a->ref_id) : a->proc;\n"
-         "                u32 mask = beast ? 1u << OSK_FURN_OTHER : furn_kinds_for(kes_proc);\n"
-         "                int need = marker || (!beast && kes_proc != OSK_PROC_SANDBOX && kes_proc != OSK_PROC_IDLE_MARKER);\n", 1),
-        ("                f32 r = need && G.loc.cell && !marker ? 1e5f : a->home_radius + 128.f;\n", "                f32 r = need && G.loc.cell && !marker ? 1e5f : a->q_dir == 1 ? a->home_radius : a->home_radius + 128.f;\n", 1),
-        ("static int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", "u32 kes_roams(u32 ref); /* kes_places.inc.h */\nstatic int pick_wander(Actor *a, const OskCollisionWorld *col) {\n", 1),
         # authentic Skyrim dragon flight & Helgen intro fixes:
         # 1) clear stuck ground_combatidle (wings tucked under body!) whenever entering free flight (q_fly == 1)
         # 2) ground landings use mtland45approach during the 3.33s approach (q_fly == 2) and mtlandvertical only at touchdown (q_fly == 3)
@@ -1360,8 +1256,13 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "        else if (a->kes_dclimb > 0.5f && S->have[CLIP_D_CLIMB]) c = &S->clip[CLIP_D_CLIMB], t = a->kes_dclimb_ph * c->duration, loop = 1;\n"
          "        else if (S->have[CLIP_WALK]) c = &S->clip[a->run_w > 0.5f && S->have[CLIP_RUN] ? CLIP_RUN : CLIP_WALK], t = a->phase * c->duration, loop = 1;\n"
          "    } else if (!c && S->have[CLIP_WALK] && (a->walk_w > 0.3f || S->flying)) { /* footsteps, wing beats */\n"
-         "        c = &S->clip[a->run_w > 0.5f && S->have[CLIP_RUN] ? CLIP_RUN : CLIP_WALK];\n"
+         "        c = kes_moving(a, S) ? kes_clip(S, a->kg.m) : &S->clip[a->run_w > 0.5f && S->have[CLIP_RUN] ? CLIP_RUN : CLIP_WALK];\n"
          "        t = a->phase * c->duration, loop = 1;\n"
+         "    } else if (!c && kes_turn_clip(a, S)) { /* round on the spot */\n"
+         "        c = kes_turn_clip(a, S), t = fminf(a->kg.tt, c->duration);\n"
+         "    } else if (!c && a->turn_w > 0.5f && (S->have[CLIP_TURN_L] || S->have[CLIP_TURN_R])) {\n"
+         "        c = (a->turn_dir < 0.f ? S->have[CLIP_TURN_L] : !S->have[CLIP_TURN_R]) ? &S->clip[CLIP_TURN_L] : &S->clip[CLIP_TURN_R];\n"
+         "        t = a->t_turn, loop = 1;\n"
          "    }\n", 1),
         ("        if (flown && !(a->q_fights && a->combat_reach > 0.f)) {\n"
          "            if (a->dstate != DS_NONE) { d_stop(a); d_state(a, DS_NONE); a->fly_init = 0; }\n",
@@ -1412,6 +1313,8 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("                if (full_run) {\n",
          "                if ((S->set_flags & OSK_ASET_DRAGON) && S->have[CLIP_WALK] && S->have[CLIP_RUN] && a->walk_w > 0.001f) {\n"
          "                    kes_dragon_fly_pose(a, S, b->pa, b->pb);\n"
+         "                } else if (kes_moving(a, S) && a->walk_w >= 1.f) {\n"
+         "                    kes_walk_pose(a, S, b->pa, b->pb);\n"
          "                } else if (full_run) {\n", 1),
         ("            if (a->d_clip_w > 0.01f && S->have[a->d_clip]) { /* T-CHARS4: dragon fight clip over everything */\n"
          "                const OskAnimClip *dc = &S->clip[a->d_clip];\n"
@@ -1431,27 +1334,16 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "                osk_anim_blend(b->pa, b->pa, b->pb, a->d_clip_w > 1.f ? 1.f : a->d_clip_w, S->skel.bone_count);\n"
          "            }\n", 1),
         # overall Skyrim animation parity & live overhead dragon shadows:
-        # 1) align human NPC walk<->run foot-plant phase (+0.20f, matching player_body.c) so jogging/blending NPCs never shuffle out-of-phase
-        # 2) keep drawn weapon stance on arms when armed human NPCs turn in place (instead of dropping arms to unarmed mt_turn sides)
-        # 3) extend NPC animation full-rate LOD distances so courtyard/street NPCs animate smoothly at full framerate
-        # 4) extend overhead dragon shadow_near reach (4800u), box margin (+750u), and pose offscreen shadow dragons every frame
-        ("                } else if (full_walk) {\n"
-         "                    osk_anim_pose_bind(&S->skel, b->pa);\n"
-         "                    pose_sample(a, S, wk, a->phase * wk->duration, b->pa);\n",
-         "                } else if (full_walk) {\n"
-         "                    const f32 wph = ((S->set_flags & OSK_ASET_HUMAN) && !aside && S->have[CLIP_RUN]) ? fmodf(a->phase + 0.20f, 1.f) : a->phase;\n"
-         "                    osk_anim_pose_bind(&S->skel, b->pa);\n"
-         "                    pose_sample(a, S, wk, wph * wk->duration, b->pa);\n", 1),
+        # 1) keep drawn weapon stance on arms when armed human NPCs turn in place (instead of dropping arms to unarmed mt_turn sides)
+        # 2) extend NPC animation full-rate LOD distances so courtyard/street NPCs animate smoothly at full framerate
+        # 3) extend overhead dragon shadow_near reach (4800u), box margin (+750u), and pose offscreen shadow dragons every frame
         ("                    if (a->turn_w > 0.f) {\n"
          "                        int left = a->turn_dir < 0.f;\n"
          "                        const OskAnimClip *tc = (left ? S->have[CLIP_TURN_L] : !S->have[CLIP_TURN_R]) ? &S->clip[CLIP_TURN_L] : &S->clip[CLIP_TURN_R];\n"
          "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
          "                        pose_sample(a, S, tc, a->t_turn, b->pb);\n"
          "                        osk_anim_blend(b->pa, b->pa, b->pb, a->turn_w, S->skel.bone_count);\n"
-         "                    }\n"
-         "                    if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n"
-         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
-         "                        pose_sample(a, S, wk, a->phase * wk->duration, b->pb);\n",
+         "                    }\n",
          "                    if (a->turn_w > 0.f) {\n"
          "                        int left = a->turn_dir < 0.f;\n"
          "                        const OskAnimClip *tc = (left ? S->have[CLIP_TURN_L] : !S->have[CLIP_TURN_R]) ? &S->clip[CLIP_TURN_L] : &S->clip[CLIP_TURN_R];\n"
@@ -1462,11 +1354,126 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "                                if (S->arm_bone[bi])\n"
          "                                    b->pb->qx[bi] = b->pa->qx[bi], b->pb->qy[bi] = b->pa->qy[bi], b->pb->qz[bi] = b->pa->qz[bi], b->pb->qw[bi] = b->pa->qw[bi];\n"
          "                        osk_anim_blend(b->pa, b->pa, b->pb, a->turn_w, S->skel.bone_count);\n"
-         "                    }\n"
-         "                    if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n"
-         "                        const f32 wph = ((S->set_flags & OSK_ASET_HUMAN) && !aside && S->have[CLIP_RUN]) ? fmodf(a->phase + 0.20f, 1.f) : a->phase;\n"
-         "                        osk_anim_pose_bind(&S->skel, b->pb);\n"
-         "                        pose_sample(a, S, wk, wph * wk->duration, b->pb);\n", 1),
+         "                    }\n", 1),
+        # how people and beasts move over the ground: speeds, turning, gathering speed, the clips for each speed, feet in step, and
+        # turns with steps of their own, all by the game's own numbers (kes_move.inc.h, kes_gaits.inc.h)
+        ("    struct GaitSet *gait;       /* steps to every side", "    struct KesSet *kes;         /* its gaits (kes_move.inc.h), NULL until it goes somewhere */\n    struct GaitSet *gait;       /* steps to every side", 1),
+        ("    f32 d_beat, q_retry_t, kes_dbank,",
+         "    struct { /* how it moves (kes_move.inc.h) */\n"
+         "        f32 v, at, rest, cap, run, dir, cycle, lean, h; /* speed; when; the way left; the most; into the running state; the way; ... */\n"
+         "        f32 w[2], side;           /* what is seen: a pair of clips for each of the two rows, and how much of the second row */\n"
+         "        s16 c[2][2], m, l[2];     /* (KesKnot.clip); the one that leads; those that lean */\n"
+         "        u32 frame, spin, tf;\n"
+         "        u8 on, was, sn, back, tc, tp; /* tc: the turn on the spot + 1, tp: it is over */\n"
+         "        f32 tt, tx, ty, th, td, ts;\n"
+         "        f32 nose, nose_at, nose_by; /* against a wall: for how long, when last, and until when it gets by */\n"
+         "    } kg;\n"
+         "    f32 d_beat, q_retry_t, kes_dbank,", 1),
+        ("struct GaitSet;\nstatic void gait_drop(AnimSet *S);\nstatic int gait_busy(const AnimSet *S);\n", "static void kes_drop(AnimSet *S);\nstatic int kes_busy(const AnimSet *S);\n", 1),
+        ("static const OskAnimClip *gait_clip(const Actor *a, const AnimSet *S);\n", "", 1),
+        ("    gait_drop(S);\n", "    kes_drop(S);\n", 1),
+        ("busy = gait_busy(&G.sets[i])", "busy = kes_busy(&G.sets[i])", 1),
+        ("#include \"actor/actor_gait.inc.h\"\n", "", 1),
+        ("/* Getting off a cart happens once; every other cart clip goes on. */\n", "#include \"kes_move.inc.h\"\n/* Getting off a cart happens once; every other cart clip goes on. */\n", 1),
+        ("    move_type(S);\n", "    move_type(S);\n    kes_type(S);\n", 1),
+        # crouched
+        ("    if (a->walk_w <= 0.f) return;\n    osk_anim_pose_bind(&S->skel, pb);\n    pose_sample(a, S, &S->sneak[SN_WALK].clip, a->phase * S->sneak[SN_WALK].clip.duration, pb);\n",
+         "    if (a->walk_w <= 0.f) return;\n"
+         "    if (a->kg.sn && kes_moving(a, S)) {\n"
+         "        OskAnimPose pc;\n"
+         "        kes_gait_pose(a, S, &pc, pb);\n"
+         "        osk_anim_blend(pa, pa, &pc, kes_ease(a->walk_w) * a->sneak_w, n);\n"
+         "        return;\n"
+         "    }\n"
+         "    osk_anim_pose_bind(&S->skel, pb);\n    pose_sample(a, S, &S->sneak[SN_WALK].clip, a->phase * S->sneak[SN_WALK].clip.duration, pb);\n", 1),
+        ("static void sneak_step(Actor *a, AnimSet *S, f32 dt) {\n",
+         "static int kes_moving(const Actor *a, const AnimSet *S);\nstatic f32 kes_ease(f32 w);\nstatic void kes_gait_pose(const Actor *a, const AnimSet *S, OskAnimPose *out, OskAnimPose *tmp);\n"
+         "static void sneak_step(Actor *a, AnimSet *S, f32 dt) {\n", 1),
+        # turning: at its rate at once (the game's races have no angular acceleration but for dragons), a twelfth of a second for the eye
+        ("    f32 want = dh * 5.f, dv;\n    want = want > rate ? rate : want < -rate ? -rate : want;\n    dv = want - a->turn_v;\n"
+         "    a->turn_v += dv > 12.f * dt ? 12.f * dt : dv < -12.f * dt ? -12.f * dt : dv;\n",
+         "    const int kes_own = !(G.sets[a->set].set_flags & OSK_ASET_DRAGON);\n"
+         "    const f32 most = (kes_own ? 12.f * fmaxf(rate, 1.f) : 12.f) * dt;\n"
+         "    f32 want = dh * (kes_own ? 12.f : 5.f), dv;\n    want = want > rate ? rate : want < -rate ? -rate : want;\n    dv = want - a->turn_v;\n"
+         "    a->turn_v += dv > most ? most : dv < -most ? -most : dv;\n", 1),
+        ("    if (kd_behave(a, col, dt)) return;\n", "    kes_turn_tick(a, dt);\n    if (kd_behave(a, col, dt)) return;\n", 1),
+        ("            want_turn = turn_by(a, wrap_pi(a->q_heading - a->heading), S->turn_rate, dt);\n", "            want_turn = kes_turn_to(a, S, wrap_pi(a->q_heading - a->heading), dt);\n", 1),
+        ("want_turn = turn_by(a, wrap_pi(a->round_h - a->heading), S->turn_rate, dt);", "want_turn = kes_turn_to(a, S, wrap_pi(a->round_h - a->heading), dt);", 1),
+        ("            want_turn = turn_by(a, dh, S->turn_rate, dt);\n    }\n    f32 k = dt * 4.f;\n", "            want_turn = kes_turn_to(a, S, dh, dt);\n    }\n    f32 k = dt * 4.f;\n", 1),
+        ("        want_turn = turn_by(a, dh, S->turn_rate, dt);\n        if (fabsf(dh) < 0.3f)", "        want_turn = turn_by(a, dh, kes_turn(a, S), dt);\n        if (fabsf(dh) < 0.3f)", 1),
+        ("        want_turn = turn_by(a, dh, S->turn_rate, dt);\n        if (pd > G.cfg.face_player_radius", "        want_turn = kes_turn_to(a, S, dh, dt);\n        if (pd > G.cfg.face_player_radius", 1),
+        ("        want_turn = turn_by(a, wrap_pi(want - a->heading), S->turn_rate, dt);\n",
+         "        want_turn = a->kg.tc && !a->kg.tp && kes_turn_step(a, S, G.col, dt) ? 0.f : kes_turn_to(a, S, wrap_pi(want - a->heading), dt);\n", 1),
+        # the way there
+        ('    if (a->fresh_t > 0.f && !(a->fresh_way && G.curtain)) a->fresh_t -= can_walk ? dt : 0.25f * dt; /* (its navmesh may still be on its way) */\n    switch (a->mode) {\n',
+         '    if (a->fresh_t > 0.f && !(a->fresh_way && G.curtain)) a->fresh_t -= can_walk ? dt : 0.25f * dt; /* (its navmesh may still be on its way) */\n    if (a->kg.tc && !a->kg.tp && kes_turn_step(a, S, col, dt)) { /* a turn with steps of its own: that first */\n        a->t_idle = osk_anim_time(&S->clip[CLIP_IDLE], a->t_idle + dt, 1);\n        a->turn_w = approach(a->turn_w, 0.f, dt * 6.f);\n        return;\n    }\n    switch (a->mode) {\n', 1),
+        ("        if (fabsf(dh) > 1.0f && a->walk_w < 0.2f && (S->have[CLIP_TURN_L]", "        if (a->walk_w < 0.2f && kes_turn_start(a, S, dh, kes_way_left(a, d, arrive) > 128.f ? 1 : 2)) break;\n        if (fabsf(dh) > 1.0f && a->walk_w < 0.2f && (S->have[CLIP_TURN_L]", 1),
+        ("        want_turn = turn_by(a, dh, TURN_RATE, dt) * (a->walk_w < 0.4f);\n", "        want_turn = turn_by(a, dh, kes_turn(a, S), dt) * (a->walk_w < 0.4f);\n        if (!(travel && a->travel == TRAVEL_DOOR)) a->kg.rest = kes_way_left(a, d, arrive); /* slows down to it */\n", 1),
+        ('        if (travel && S->have[CLIP_RUN]) { /* package speed:',
+         '        if (travel && kes_runs(S)) { /* package speed:', 1),
+        ("    f32 k = dt * 4.f;\n    a->walk_w = approach(a->walk_w, want_w, k);\n    if (a->walk_w < 0.01f && want_w == 0.f) a->walk_w = 0.f;\n"
+         "    a->run_w = approach(a->run_w, want_run, dt * 2.f);\n    if (a->run_w < 0.01f && want_run == 0.f) a->run_w = 0.f;\n",
+         "    const int kes_own = !(S->set_flags & OSK_ASET_DRAGON);\n"
+         "    if (kes_own) kes_go(a, S, 0.f, want_run, want_w, dt);\n"
+         "    else {\n"
+         "        a->walk_w = approach(a->walk_w, want_w, dt * 4.f);\n        if (a->walk_w < 0.01f && want_w == 0.f) a->walk_w = 0.f;\n"
+         "        a->run_w = approach(a->run_w, want_run, dt * 2.f);\n        if (a->run_w < 0.01f && want_run == 0.f) a->run_w = 0.f;\n"
+         "    }\n", 1),
+        ("        f32 cycle, v; /* phase-synchronised walk/run */\n        gait(a, S, S->have[CLIP_RUN] ? a->run_w : 0.f, &cycle, &v);\n        f32 dphase = cycle > 0.f ? dt / cycle : 0.f;\n"
+         "        a->phase += dphase;\n        a->phase -= floorf(a->phase);\n        a->t_walk = a->phase * S->clip[CLIP_WALK].duration;\n        v *= a->walk_w * a->scale;\n",
+         "        f32 cycle, v; /* phase-synchronised walk/run */\n"
+         "        if (kes_own) v = a->kg.v * a->scale * speed_k(a);\n"
+         "        else {\n"
+         "            gait(a, S, S->have[CLIP_RUN] ? a->run_w : 0.f, &cycle, &v);\n            f32 dphase = cycle > 0.f ? dt / cycle : 0.f;\n"
+         "            a->phase += dphase;\n            a->phase -= floorf(a->phase);\n            a->t_walk = a->phase * S->clip[CLIP_WALK].duration;\n            v *= a->walk_w * a->scale;\n"
+         "        }\n", 1),
+        # a horse before its cart
+        ("        const f32 ws = S->walk_speed > 1.f ? S->walk_speed * a->scale : 90.f;\n        const f32 rs = S->run_speed > ws + 1.f ? S->run_speed * a->scale : ws * 2.5f;\n"
+         "        const f32 want_w = (!a->q_still && a->speed > 4.f) ? (a->speed >= ws ? 1.f : a->speed / ws) : 0.f;\n        const f32 want_r = (!a->q_still && a->speed > ws) ? ((a->speed - ws) / (rs - ws)) : 0.f;\n"
+         "        a->walk_w = approach(a->walk_w, want_w > 1.f ? 1.f : want_w, dt * 5.f);\n        if (a->walk_w < 0.01f && want_w == 0.f) a->walk_w = 0.f;\n"
+         "        a->run_w = approach(a->run_w, want_r > 1.f ? 1.f : want_r, dt * 3.f);\n        if (a->run_w < 0.01f && want_r == 0.f) a->run_w = 0.f;\n",
+         "        kes_follow(a, S, dt);\n", 1),
+        ("        if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n            const OskAnimClip *wc = &S->clip[CLIP_WALK], *rc = S->have[CLIP_RUN] ? &S->clip[CLIP_RUN] : wc;\n"
+         "            const f32 rw = S->have[CLIP_RUN] ? a->run_w : 0.f;\n            const f32 cycle = wc->duration + (rc->duration - wc->duration) * rw;\n"
+         "            if (cycle > 0.f) {\n                a->phase += dt / cycle;\n                a->phase -= floorf(a->phase);\n                a->t_walk = a->phase * wc->duration;\n            }\n        }\n"
+         "        a->mode = a->walk_w > 0.05f ? MODE_TRAVEL : MODE_IDLE;\n", "        a->mode = a->walk_w > 0.05f ? MODE_TRAVEL : MODE_IDLE;\n", 1),
+        # the pose
+        ("                const OskAnimClip *aside = gait_clip(a, S), *wk = aside ? aside : &S->clip[cw];\n", "                const OskAnimClip *wk = &S->clip[cw];\n", 1),
+        ("                    if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n                        osk_anim_pose_bind(&S->skel, b->pb);\n                        pose_sample(a, S, wk, a->phase * wk->duration, b->pb);\n",
+         "                    if (kes_moving(a, S) && a->walk_w > 0.f) {\n"
+         "                        OskAnimPose pc;\n"
+         "                        kes_walk_pose(a, S, &pc, b->pb);\n"
+         "                        osk_anim_blend(b->pa, b->pa, &pc, kes_ease(a->walk_w), S->skel.bone_count);\n"
+         "                    } else if (S->have[CLIP_WALK] && a->walk_w > 0.f) {\n                        osk_anim_pose_bind(&S->skel, b->pb);\n                        pose_sample(a, S, wk, a->phase * wk->duration, b->pb);\n", 1),
+        ("                axe_pose(a, (AnimSet *)S, b->pa, b->pb);\n", "                kes_turn_pose(a, S, b->pa, b->pb);\n                axe_pose(a, (AnimSet *)S, b->pa, b->pb);\n", 1),
+        ("            if (a->gait_on && a->walk_w > 0.3f) of += (u32)a->gait_on << 24;\n", "            if (a->kg.back && a->kg.on && a->walk_w > 0.3f) of += 1u << 24;\n", 1),
+        # fighting
+        ("    const f32 dh = wrap_pi(atan2f(tx - a->pos[0], ty - a->pos[1]) - a->heading), turn = rate * dt;\n    a->heading = wrap_pi(a->heading + (dh > turn ? turn : dh < -turn ? -turn : dh));\n",
+         "    const AnimSet *S = &G.sets[a->set];\n"
+         "    const f32 dh = wrap_pi(atan2f(tx - a->pos[0], ty - a->pos[1]) - a->heading), turn = (S->set_flags & OSK_ASET_DRAGON ? rate : kes_turn(a, S)) * dt, by = dh > turn ? turn : dh < -turn ? -turn : dh;\n"
+         "    kes_spin(a, by, dt);\n    a->heading = wrap_pi(a->heading + by);\n", 1),
+        ("    a->heading = wrap_pi(a->heading + (dh > turn ? turn : dh < -turn ? -turn : dh));\n", "    kes_spin(a, dh > turn ? turn : dh < -turn ? -turn : dh, dt);\n    a->heading = wrap_pi(a->heading + (dh > turn ? turn : dh < -turn ? -turn : dh));\n", 5),
+        ("turn = 4.f * dt;\n", "turn = CHASE_TURN * dt;\n", 2),
+        ("turn = 3.0f * dt;\n", "turn = kes_turn(a, &G.sets[a->set]) * dt;\n", 1),
+        ("#define CHASE_TURN 5.f /* radians a second */\n", "#define CHASE_TURN kes_chase_turn(a) /* radians a second */\n", 1),
+        ("    a->walk_w = approach(a->walk_w, 1.f, dt * 4.f);\n    a->run_w = approach(a->run_w, S->have[CLIP_RUN] ? run : 0.f, dt * 3.f);\n"
+         "    const OskAnimClip *wc = &S->clip[CLIP_WALK], *rc = S->have[CLIP_RUN] ? &S->clip[CLIP_RUN] : wc;\n    const f32 cycle = wc->duration + (rc->duration - wc->duration) * a->run_w;\n"
+         "    a->phase += cycle > 0.f ? dt * speed_k(a) / cycle : 0.f;\n    a->phase -= floorf(a->phase);\n    a->t_walk = a->phase * wc->duration;\n",
+         "    kes_go(a, S, 0.f, run, 1.f, dt);\n", 1),
+        ("const f32 v = (S->walk_speed + (S->run_speed - S->walk_speed) * a->run_w) * a->walk_w * a->scale;\n", "const f32 v = a->kg.v * a->scale;\n", 3),
+        ("(S->walk_speed + (S->run_speed - S->walk_speed) * run) * a->scale, dt);\n", "a->kg.v * a->scale, dt);\n", 1),
+        ("cdy / cl, S->run_speed * a->scale, dt);\n", "cdy / cl, a->kg.v * a->scale, dt);\n", 1),
+        ("ux, uy, S->walk_speed * a->walk_w * a->scale, dt);\n", "ux, uy, a->kg.v * a->scale, dt);\n", 1),
+        ("    a->walk_w = approach(a->walk_w, can ? 1.f : 0.f, dt * 4.f);\n    a->run_w = approach(a->run_w, run, dt * 3.f);\n    a->t_idle = osk_anim_time(&S->clip[CLIP_IDLE], a->t_idle + dt, 1);\n    if (!can) return 1;\n"
+         "    const OskAnimClip *wc = &S->clip[CLIP_WALK], *rc = S->have[CLIP_RUN] ? &S->clip[CLIP_RUN] : wc;\n    f32 rw = S->have[CLIP_RUN] ? a->run_w : 0.f;\n"
+         "    f32 cycle = wc->duration + (rc->duration - wc->duration) * rw;\n    a->phase += cycle > 0.f ? dt * speed_k(a) / cycle : 0.f;\n    a->phase -= floorf(a->phase);\n"
+         "    a->t_walk = a->phase * wc->duration;\n    f32 v = (S->walk_speed + (S->run_speed - S->walk_speed) * rw) * a->walk_w * a->scale * speed_k(a);\n",
+         "    a->t_idle = osk_anim_time(&S->clip[CLIP_IDLE], a->t_idle + dt, 1);\n    if (!can) { kes_stand(a, dt); return 1; }\n", 1),
+        ("        v = fminf(v, fmaxf(tight, 60.f * a->scale));\n    }\n", "        a->kg.cap = fmaxf(tight, 60.f * a->scale);\n    }\n"
+         "    kes_go(a, S, 0.f, run, 1.f, dt);\n    const f32 v = a->kg.v * a->scale * speed_k(a);\n", 1),
+        ("a->walk_w = approach(a->walk_w, 0.f, dt * 6.f)", "kes_stand(a, dt)", 11),
+        ("a->walk_w = approach(a->walk_w, 0.f, dt * 8.f)", "kes_stand(a, dt)", 2),
+        # the head turns by the game's fActor..HeadTrack speeds: 60 degrees a second, 200 with more than ten of them to go
         ("    cfg->lod_dist[0] = 1024.f;\n    cfg->lod_dist[1] = 2048.f;\n    cfg->lod_dist[2] = 4096.f;\n",
          "    cfg->lod_dist[0] = 2200.f;\n    cfg->lod_dist[1] = 4000.f;\n    cfg->lod_dist[2] = 6400.f;\n", 1),
         ("        a->shadow_near = (u8)(!v->interior && !rag_unseen(a) && v->sun_dir[2] > 0.05f && a->dist < 1800.f &&\n",
@@ -1489,67 +1496,34 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
          "        if (fabsf(ly) > alim) continue;\n", 1),
         (END, '#include "kes_actor.inc.h"\n', 1),
     ],
-    # what scripts dress people in, and mannequins (kes_outfit.inc.h)
-    "inventory/loot.c": [(END, """/* An outfit's pieces for somebody (kes_outfit.inc.h). */
-u32 kes_outfit_roll(u32 outfit, u32 ref, u32 level, u32 *form, u32 cap) {
-    const OskRecLookup *t = inv_tab(INV_TAB_OTFT);
-    OskRecOtft o;
-    u32 item[32], seed = osk_loot_seed(ref);
-    if (!t || !osk_rec_lookup_row(t, outfit, &o, sizeof o)) return 0;
-    const u32 n = osk_rec_lookup_list(t, o.items, 1, item, 32);
-    s_rolled.form = form, s_rolled.cap = cap, s_rolled.n = s_rolled.from = 0;
-    for (u32 i = 0; i < n; i++) osk_loot_add_entry(item[i], 1, &seed, level ? level : 1u, NULL);
-    s_rolled.form = NULL;
-    return s_rolled.n;
-}
-int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return s && s->kind == OSK_CONT_KIND_CORPSE; }
-""", 1)],
-    "inventory/dress.c": [
-        ("int osk_loot_dress(const OskDressWho *w, OskDress *o) {\n", "u32 kes_outfit_over(u32 ref, u32 level, u32 *form, u32 n, u32 at, u32 cap); /* kes_outfit.inc.h */\nint osk_loot_dress(const OskDressWho *w, OskDress *o) {\n", 1),
-        ("    u32 n = inv_roll_person(w->inventory, w->ref, w->level, form, ROLLED, &outfit);\n",
-         "    u32 n = inv_roll_person(w->inventory, w->ref, w->level, form, ROLLED, &outfit);\n    n = kes_outfit_over(w->ref, w->level, form, n, outfit, ROLLED);\n", 1),
-    ],
+    # mannequins wear what they are given
     "app/people.c": [
-        ("static void dress(u32 ref, const OskQuestPerson *p,", "#define KES_MANNEQUIN_RACE 0x0010760Au\nstatic int kes_redressed(u32 ref); /* kes_outfit.inc.h */\nstatic void dress(u32 ref, const OskQuestPerson *p,", 1),
-        ("(u8)left, gift, gifts, (u8)follows(ref)};", "(u8)left, gift, gifts, (u8)(follows(ref) || (b && b->race == KES_MANNEQUIN_RACE))};", 1),
-        ("(!left && !other && !given(ref, gift))", "(!left && !other && !given(ref, gift) && !kes_redressed(ref))", 1),
-        ("    if (!open && !other && !d.missing && !d.gained) return 0;\n", "    if (!open && !other && !d.missing && !d.gained && !kes_redressed(ref)) return 0;\n", 1),
-        (END, '#include "kes_outfit.inc.h"\n', 1),
-    ],
-    "quest/quest_natives.c": [ # Actor.SetOutfit
-        ("static int a_set_outfit(OskScriptCall *c, void *u) {\n", "void kes_outfit_set(u32 ref, u32 old, u32 now);\nstatic int a_set_outfit(OskScriptCall *c, void *u) {\n", 1),
-        ("        u32 *v = osk_q_kv(qs, KV_OUTFIT, actor, sleep ? 1u : 0u, 1);\n        if (v) *v = outfit;\n",
-         "        const u32 old = osk_quest_actor_outfit(qs, actor, 0);\n        u32 *v = osk_q_kv(qs, KV_OUTFIT, actor, sleep ? 1u : 0u, 1);\n        if (v) *v = outfit;\n"
-         "        if (!sleep) kes_outfit_set(actor, old, outfit);\n", 1),
+        ('static void dress(u32 ref, const OskQuestPerson *p,',
+         '#define KES_MANNEQUIN_RACE 0x0010760Au /* wears what it is given, as a follower does */\nstatic void dress(u32 ref, const OskQuestPerson *p,', 1),
+        ('(u8)left, gift, gifts, (u8)follows(ref), on,',
+         '(u8)left, gift, gifts, (u8)(follows(ref) || (b && b->race == KES_MANNEQUIN_RACE)), on,', 1),
     ],
     "quest/quest_ai.c": [
+        ('#define FLEE_FAR 1500.f /* [ASSUMED] "Distance to Flee" 0: as far as that */\n',
+         '#define FLEE_FAR(world) ((world) ? 5000.f : 3000.f) /* "Distance to Flee" 0: fFleeDistanceExterior, fFleeDistanceInterior */\n', 1),
+        ('    if (*dist <= 0.f) *dist = FLEE_FAR;\n',
+         '', 1),
+        ('    const f32 d = dist2d(me.pos, them.pos);\n    if (d >= far) { a->kind = OSK_QAI_DIR_HOLD; return 1; }\n',
+         '    const f32 d = dist2d(me.pos, them.pos);\n    if (far <= 0.f) far = FLEE_FAR(me.world);\n    if (d >= far) { a->kind = OSK_QAI_DIR_HOLD; return 1; }\n', 1),
+        ('        const f32 out = far - d + radius + 128.f, way =',
+         '        const f32 out = fminf(far - d, 1500.f) + radius + 128.f, way =', 1),
+        ('ax->sub_timer = 6.0f + 8.0f * ai_aux_rng(ax);\n                    break;',
+         'ax->sub_timer = 54.f * (0.75f + 0.5f * ai_aux_rng(ax)); /* as furn_stay (actor.c) */\n                    break;', 1),
         # what breaks goes off, when its stage has an explosion: gas, oil, a lamp, a web (gles/kes_rules_app.inc.h)
         ("    if (d->stage[st].flags & OSK_DESTF_DISABLE) osk_q_set_disabled(qs, ref, 1);\n", "    if (&kes_on_break) kes_on_break(ref, osk_q_ref_base(qs, ref), st);\n    if (d->stage[st].flags & OSK_DESTF_DISABLE) osk_q_set_disabled(qs, ref, 1);\n", 1),
         ("static u32 dest_first(const OskRecDest *d) {", "extern void (*const kes_on_break)(u32 ref, u32 base, u32 stage) __attribute__((weak));\nstatic u32 dest_first(const OskRecDest *d) {", 1),
-        ("void osk_q_spell_lands(OskQuestSys *qs, u32 caster, u32 spell, u32 target) {\n",
-         "static f32 kes_spell_lasts(OskQuestSys *qs, u32 spell, u32 mgef);\nvoid osk_q_spell_lands(OskQuestSys *qs, u32 caster, u32 spell, u32 target) {\n", 1),
-        ("    for (u32 i = 0; i < r->n; i++) osk_quest_magic_effect_applied(qs, target, caster, fx[i]);\n",
-         "    for (u32 i = 0; i < r->n; i++) osk_quest_magic_effect_applied_ex(qs, target, caster, fx[i], kes_spell_lasts(qs, spell, fx[i]), 0.f);\n", 1),
-        ("static int n_trigger_count(OskScriptCall *c, void *u) {\n", "u32 kes_hung(const OskQuestSys *qs, u32 rack); /* kes_rules.inc.h */\nstatic int n_trigger_count(OskScriptCall *c, void *u) {\n", 1),
-        ("    u32 t = self_ref(qs, c), n = 0;\n    for (u32 i = 0; i < qs->ntrig_in; i++) n += qs->trig_in[i].trig == t;\n",
-         "    u32 t = self_ref(qs, c), n = kes_hung(qs, t);\n    for (u32 i = 0; i < qs->ntrig_in; i++) n += qs->trig_in[i].trig == t;\n", 1),
         # people walk, unless their package says how fast (as in actor.c)
-        ("p ? p->speed : 0", "kes_pace(p)", 5),
-        ("typedef struct AiProcAux {\n", "static u8 kes_pace(const OskRecPkai *p) { return p && p->pkdt_flags & 0x2000u ? p->speed : 0; }\ntypedef struct AiProcAux {\n    f32 kes_stay, kes_been; /* PATROL: how long he stays at kes_at, and has */\n    u32 kes_at;\n", 1),
         # a round is walked with its stops (gles/kes_rules_ai.inc.h)
-        ("if (ax) ax->esc_t = 0.f, ax->esc_waits = ax->fol_on = 0; }\n", "if (ax) ax->esc_t = 0.f, ax->esc_waits = ax->fol_on = 0, ax->kes_at = 0, ax->kes_stay = ax->kes_been = 0.f; }\n", 1),
-        ("            u32 next = a->node ? linked_ref(qs, a->node, 0) : 0;\n            const int repeats", "            if (kes_stays(qs, a, dt)) break;\n            u32 next = a->node ? linked_ref(qs, a->node, 0) : 0;\n            const int repeats", 1),
-        ("/* Patrol: (start, radius, \"Repeatable?\", \"Start At Nearest?\", ...) */\n", "static int kes_stays(OskQuestSys *qs, AiActor *a, f32 dt);\nstatic int kes_pose(const OskQuestSys *qs, const AiActor *a, f32 pos[3], f32 rot[3], u64 *clip);\n"
-         "static void kes_stay_dir(const OskQuestSys *qs, const AiActor *a, OskQuestAiDirective *d);\nstatic int kes_roams_himself(AiActor *a, const AiProcAux *ax);\n/* Patrol: (start, radius, \"Repeatable?\", \"Start At Nearest?\", ...) */\n", 1),
-        ("    memcpy(d->goal, a->goal, 12);\n    d->act = a->act;\n", "    kes_stay_dir(qs, a, d);\n    memcpy(d->goal, a->goal, 12);\n    d->act = a->act;\n", 1),
-        ("    if (!a || !a->pkg || !a->target) return 0;\n", "    if (a && a->pkg && kes_pose(qs, a, pos, rot, clip)) return 1;\n    if (!a || !a->pkg || !a->target) return 0;\n", 1),
-        ("        /* Idle pause between sandbox / wander activities */\n        a->moving = 0;\n", "        /* Idle pause between sandbox / wander activities */\n        a->moving = 0;\n        if (kes_roams_himself(a, ax)) break;\n", 1),
         (END, '#include "kes_rules_ai.inc.h"\n', 1),
     ],
     "quest/quest_app.c": [ # the closed sides of seats, the stops of patrols (kes_places.inc.h): read with the tables they stand in
-        ("static void *g_small[7]; /*", "void kes_places(const void *fsub, const void *rsub);\nstatic void *g_small[7]; /*", 1),
-        ("            g_small[6] = keyword_table(t);\n", "            g_small[6] = keyword_table(t);\n            kes_places(t, NULL);\n", 1),
-        ("                g_small[5] = small_table(t, NULL, 0, NULL, OSK_FOURCC('X', 'O', 'W', 'N'));\n", "                g_small[5] = small_table(t, NULL, 0, NULL, OSK_FOURCC('X', 'O', 'W', 'N'));\n                kes_places(NULL, t);\n", 1),
+        ("static void *g_small[7]; /*", "void kes_places(const void *fsub);\nstatic void *g_small[7]; /*", 1),
+        ("            g_small[6] = keyword_table(t);\n", "            g_small[6] = keyword_table(t);\n            kes_places(t);\n", 1),
         (END, '#include "kes_places.inc.h"\n', 1),
     ],
     "actor/nav.c": [ # the converter takes a seat's sides from its model, where all are open; the game's record closes those at a table
@@ -1564,12 +1538,6 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
         ("static void slot_bind(Slot *s) {\n", "u32 kes_side_closed(u32 furn, u32 place); /* kes_places.inc.h */\nstatic void slot_bind(Slot *s) {\n", 1),
     ],
     "quest/quest_more.c": [
-        ("static int ab_outfit(OskScriptCall *c, void *u) {", "void kes_outfit_set(u32 ref, u32 old, u32 now);\nstatic int ab_outfit(OskScriptCall *c, void *u) {", 1),
-        ("    if (k) *k = o;\n    return done(c);\n}\n/* -- cells -- */\n",
-         "    const u32 who = b && !ab(c, 1, 0) ? osk_q_unique_ref(qs, b) : 0, old = who ? osk_quest_actor_outfit(qs, who, 0) : 0;\n    if (k) *k = o;\n"
-         "    if (who) kes_outfit_set(who, old, osk_quest_actor_outfit(qs, who, 0));\n    return done(c);\n}\n/* -- cells -- */\n", 1),
-        ("static int r_move_node(OskScriptCall *c, void *u) {\n", "static int kes_to_pivot(OskQuestSys *qs, u32 ref, u32 rack, const char *node); /* kes_rules.inc.h */\nstatic int r_move_node(OskScriptCall *c, void *u) {\n", 1),
-        ("    if (ref && t && !act(qs, OSK_QDO_MOVE_TO_NODE,", "    if (ref && t && !kes_to_pivot(qs, ref, t, str_of(c, 1)) && !act(qs, OSK_QDO_MOVE_TO_NODE,", 1),
         (END, '#include "kes_rules.inc.h"\n', 1),
     ],
     "asset/resource.c": [
@@ -1579,6 +1547,16 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
          "    if (!ensure_budget(OSK_RES_MESH, size, &ev, priority, priority >= MENU_FROM)) {\n", 1),
         ("    s->pend_bytes = size;\n    hash_insert(idx);\n",
          "    s->pend_bytes = size;\n    hash_insert(idx);\n    if (priority >= MENU_FROM) menu_add(idx);\n", 1),
+    ],
+    "grass/grass.c": [
+        # white cards where grass should be: a tuft takes several pictures to build. When its texture's sharper version came in between, it
+        # kept the old handle, and was taken for up to date
+        ("    OskGpuMesh gm = G.cfg.gpu->mesh_create(G.cfg.gpu->user, BS.cookie, s_btex);\n",
+         "    for (u32 k = 0; k < BS.ngrp && k < G_MAX_SUBS; k++) {\n"
+         "        const OskResTexture t = G.gt[c->grp_type[k]].tex[c->grp_mat[k]];\n"
+         "        s_btex[k].diffuse = t ? osk_res_texture_gpu(t) : 0;\n"
+         "    }\n"
+         "    OskGpuMesh gm = G.cfg.gpu->mesh_create(G.cfg.gpu->user, BS.cookie, s_btex);\n", 1),
     ],
     "fx/particles.c": [
         # main menu fog/smoke: request at menu priority and hold drawing until its full-res smoke texture is resident (no blocky 16x16 startup flash)
@@ -1600,7 +1578,8 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
         ("camera(&M.view, BOOK_TAN);", "camera(&M.view, BOOK_TAN / kes_ui_book());", 1),
         ("sy = 1.f / half_tan, sx = sy * (544.f / 960.f)", "sx = 544.f / 960.f / half_tan, sy = sx * kes_aspect()", 1)],
     "ui/ui_swf_map.c": [
-        ("tx = ty * (f32)UI_SCREEN_W / (f32)UI_SCREEN_H;", "tx = ty * kes_aspect();", 1),
+        ('return view_y() * (f32)UI_SCREEN_W / (f32)UI_SCREEN_H;',
+         'return view_y() * kes_aspect();', 1),
         ("*y = 0.5f - 0.5f * (along * sd + dz * cd) / (z * ty);", "*y = 0.5f - 0.5f * (along * sd + dz * cd) / (z * ty) * kes_ui_over();", 1),
         # the local map: a picture of what is seen of it (kes_local_look)
         ("    ui_fog_picture(C.fog, here(), C.centre, C.width);\n",
@@ -1620,49 +1599,42 @@ int kes_looked_at(u32 ref) { const ContSlot *s = ref ? find(ref) : NULL; return 
     ],
     # the buttons (kes_pad.h)
     "ui/ui.c": [
-        ("void osk_ui_controls_defaults(u32 out_binds[OSK_ACT_COUNT]) {\n    if (!out_binds) return;\n",
-         "void kes_controls_vita(u32 out_binds[OSK_ACT_COUNT]) {\n    if (!out_binds) return;\n", 1),
-        ("const char *osk_ui_controls_action_name(int action) {\n",
-         "void osk_ui_controls_defaults(u32 out_binds[OSK_ACT_COUNT]) {\n    if (!out_binds) return;\n    kes_controls_vita(out_binds);\n"
-         "    if (kes_xbox()) kes_binds_xbox(out_binds);\n}\n\nconst char *osk_ui_controls_action_name(int action) {\n", 1),
+        ('void osk_ui_controls_defaults(u32 out_binds[OSK_ACT_ALL]) {\n    if (!out_binds) return;',
+         'void kes_controls_vita(u32 out_binds[OSK_ACT_ALL]) {\n    if (!out_binds) return;', 1),
+        ('static void default_binds(OskUiSettings *s) {\n',
+         'void osk_ui_controls_defaults(u32 out_binds[OSK_ACT_ALL]) {\n    if (!out_binds) return;\n    kes_controls_vita(out_binds);\n    if (kes_xbox()) kes_binds_xbox(out_binds);\n}\nvoid kes_controls_fit(OskUiSettings *s) { /* to the layout there is now */\n    u32 vita[OSK_ACT_ALL], b[OSK_ACT_ALL];\n    kes_controls_vita(vita);\n    for (int i = 0; i < OSK_ACT_ALL; i++) b[i] = *bind_of(s, i);\n    kes_binds_fit(b, vita);\n    for (int i = 0; i < OSK_ACT_ALL; i++) *bind_of(s, i) = b[i];\n}\nstatic void default_binds(OskUiSettings *s) {\n', 1),
         ("const char *osk_ui_controls_button_name(u32 vita_btn) {\n", "const char *osk_ui_controls_button_name(u32 vita_btn) {\n    return kes_button_picture(vita_btn);\n", 1),
-        ("                        OSK_BTN_UP | OSK_BTN_DOWN | OSK_BTN_LEFT | OSK_BTN_RIGHT;\n    u32 bit =",
-         "                        OSK_BTN_UP | OSK_BTN_DOWN | OSK_BTN_LEFT | OSK_BTN_RIGHT |\n"
-         "                        (kes_xbox() ? OSK_BTN_EXT_L2 | OSK_BTN_EXT_R2 | OSK_BTN_EXT_L3 | OSK_BTN_EXT_R3 : 0u);\n    u32 bit =", 1),
-        ("        if (!any_bind) osk_ui_controls_defaults(s.keybinds);\n",
-         "        u32 vita[OSK_ACT_COUNT];\n        kes_controls_vita(vita);\n"
-         "        if (!any_bind) osk_ui_controls_defaults(s.keybinds);\n        else kes_binds_fit(s.keybinds, vita);\n", 1),
+        ('    s.swap_sticks = s.swap_sticks != 0;\n    U.settings = s;\n',
+         '    s.swap_sticks = s.swap_sticks != 0;\n    kes_controls_fit(&s);\n    U.settings = s;\n', 1),
         ("    bit &= (u32)(-(s32)bit);\n", "    bit &= (u32)(-(s32)bit);\n    bit = kes_bind(bit);\n", 1),
         ('#include "ui/ui.h"\n', '#include "ui/ui.h"\n#include "game/settings.h"\n', 1),
     ],
     "ui/ui_help.c": [
-        ("static const char *button_word(u32 b) {\n", "void kes_controls_vita(u32 out_binds[OSK_ACT_COUNT]);\nstatic const char *button_word(u32 b) {\n    if (kes_xbox()) return kes_button_word(b);\n", 1),
+        ('static const char *button_word(u32 b) {\n',
+         'void kes_controls_vita(u32 out_binds[OSK_ACT_ALL]);\nstatic const char *button_word(u32 b) {\n    if (kes_xbox()) return kes_button_word(b);\n', 1),
         ('return "X"; /* the menus\' keys', "return kes_button_word(OSK_BTN_CROSS); /* the menus' keys", 1),
         ("    for (u32 i = 0; i < OSK_ARRAY_COUNT(k_fixed); i++)\n        if (strlen(k_fixed[i][0])",
          "    if (kes_control_word(t, n)) return kes_control_word(t, n);\n    for (u32 i = 0; i < OSK_ARRAY_COUNT(k_fixed); i++)\n        if (strlen(k_fixed[i][0])", 1),
-        ("    osk_ui_controls_defaults(plain);\n", "    kes_controls_vita(plain);\n    if (kes_xbox()) {\n        kes_play(&in->buttons, &in->pressed, mine, plain);\n        return;\n    }\n", 1),
+        ('    osk_ui_controls_defaults(plain);\n    for (int i = 0; i < OSK_ACT_ALL; i++) all |= plain[i] | osk_ui_controls_button(i);\n    in->buttons &= ~all, in->pressed &= ~all;\n    for (int i = 0; i < OSK_ACT_ALL; i++) {\n',
+         '    kes_controls_vita(plain);\n    const int acts = kes_xbox() ? 0 : OSK_ACT_ALL;\n    if (!acts) {\n        u32 own[OSK_ACT_ALL];\n        for (int i = 0; i < OSK_ACT_ALL; i++) {\n            own[i] = osk_ui_controls_button(i);\n            if (i >= OSK_ACT_COUNT) plain[i] = more[i - OSK_ACT_COUNT];\n        }\n        kes_play(&in->buttons, &in->pressed, own, plain);\n    }\n    for (int i = 0; i < acts; i++) all |= plain[i] | osk_ui_controls_button(i);\n    in->buttons &= ~all, in->pressed &= ~all;\n    for (int i = 0; i < acts; i++) {\n', 1),
     ],
     "ui/ui_swf_journal.c": [
-        ("    OPT_SHADOWS, OPT_MODE\n};\n", "    OPT_SHADOWS, OPT_MODE, OPT_KES_PAD, OPT_KES_SWAP, OPT_KES_LEVEL, OPT_KES_CAP, OPT_KES_RATE\n};\n", 1),
-        ("    case OPT_SHADOWS: return !s->no_shadows;\n", "    case OPT_SHADOWS: return !s->no_shadows;\n    case OPT_KES_PAD: return !kes_xbox();\n    case OPT_KES_SWAP: return kes_swapped();\n"
-         "    case OPT_KES_LEVEL: return (double)kes_level() / KES_LEVELS;\n    case OPT_KES_CAP: return kes_cap_row();\n    case OPT_KES_RATE: return kes_rate_shown();\n", 1),
-        ("    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n",
-         "    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n    case OPT_KES_SWAP: kes_swapped_set(v != 0); break;\n"
-         "    case OPT_KES_LEVEL: kes_level_set((int)(f * KES_LEVELS + 0.5f)); break;\n    case OPT_KES_CAP: kes_cap_row_set((int)v); break;\n    case OPT_KES_RATE: kes_rate_show(v != 0); break;\n"
-         "    case OPT_KES_PAD: {\n        u32 vita[OSK_ACT_COUNT];\n        kes_controls_vita(vita);\n"
-         "        kes_xbox_set(v == 0);\n        kes_binds_fit(s->keybinds, vita);\n        SwfVal plat[2] = {swf_num(3), swf_bool(0)};\n"
-         "        swfm_call(J \".SetPlatform\", 2, plat);\n        break;\n    }\n", 1),
-        ("static f32 clamp01(f32 v)", "void kes_controls_vita(u32 out_binds[OSK_ACT_COUNT]);\nstatic f32 clamp01(f32 v)", 1),
+        ('    OPT_SHADOWS, OPT_MODE, OPT_FPS, OPT_MOUNTAINS, OPT_CLOUDS\n',
+         '    OPT_SHADOWS, OPT_MODE, OPT_FPS, OPT_MOUNTAINS, OPT_CLOUDS, OPT_KES_PAD, OPT_KES_SWAP, OPT_KES_LEVEL, OPT_KES_CAP\n', 1),
+        ('    case OPT_SHADOWS: return !s->no_shadows;\n',
+         '    case OPT_SHADOWS: return !s->no_shadows;\n    case OPT_KES_PAD: return !kes_xbox();\n    case OPT_KES_SWAP: return kes_swapped();\n    case OPT_KES_LEVEL: return (double)kes_level() / KES_LEVELS;\n    case OPT_KES_CAP: return kes_cap_row();\n', 1),
+        ('    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n',
+         '    case OPT_SHADOWS: s->no_shadows = v == 0; break;\n    case OPT_KES_SWAP: kes_swapped_set(v != 0); break;\n    case OPT_KES_LEVEL: kes_level_set((int)(f * KES_LEVELS + 0.5f)); break;\n    case OPT_KES_CAP: kes_cap_row_set((int)v); break;\n    case OPT_KES_PAD: {\n        kes_xbox_set(v == 0);\n        kes_controls_fit(s);\n        SwfVal plat[2] = {swf_num(3), swf_bool(0)};\n        swfm_call(J ".SetPlatform", 2, plat);\n        break;\n    }\n', 1),
+        ('static f32 clamp01(f32 v)',
+         'void kes_controls_fit(OskUiSettings *s); /* ui.c */\nstatic f32 clamp01(f32 v)', 1),
         ("        options(a0);\n", "        options(a0);\n        ensure_opt(a0, \"PlayStation Buttons\", 2, OPT_KES_PAD, 0);\n        ensure_opt(a0, \"Swap A/B and X/Y\", 2, OPT_KES_SWAP, 0);\n", 1),
         # instead of the engine's three modes, two of which are places on the slider
-        ("    static const char *const mode[] = {\"Visuals\", \"Performance\", \"Battery\"};\n    ensure_steps(list, \"Graphics Mode\", mode, OSK_ARRAY_COUNT(mode), OPT_MODE, 1);\n",
-         "    ensure_opt(list, \"Graphics Quality\", 0, OPT_KES_LEVEL, (double)KES_LEVEL / KES_LEVELS);\n"
-         "    static const char *const cap[] = {\"Automatic\", \"30 FPS\", \"40 FPS\", \"60 FPS\", \"Unlimited\"};\n"
-         "    ensure_steps(list, \"Frame Rate Limit\", cap, OSK_ARRAY_COUNT(cap), OPT_KES_CAP, 0);\n"
-         "    ensure_opt(list, \"Show Frame Rate\", 2, OPT_KES_RATE, 0);\n", 1),
-        ('{{"Move", "PS3_LS"}, {"Look", "PS3_RS"}}', '{{"Move", "PS3_LS"}, {"Look", "PS3_RS"}}, *const xbox[2] = {"360_LS", "360_RS"}', 1),
-        ('swfm_sets(e, "buttonName", stick[i][1])', 'swfm_sets(e, "buttonName", kes_xbox() ? xbox[i] : stick[i][1])', 1),
-        ("osk_ui_controls_remap(J_.remap_action, pressed)", "osk_ui_controls_remap(J_.remap_action, kes_xbox() ? kes_pad_pressed(pressed) : pressed)", 1),
+        ('    static const char *const mode[] = {"Visuals", "Performance", "Battery"};\n    ensure_opt(list, "FPS Counter", 2, OPT_FPS, 0);\n    ensure_steps(list, "Graphics Mode", mode, OSK_ARRAY_COUNT(mode), OPT_MODE, 1);\n',
+         '    static const char *const cap[] = {"Automatic", "30 FPS", "40 FPS", "60 FPS", "Unlimited"};\n    ensure_opt(list, "Graphics Quality", 0, OPT_KES_LEVEL, (double)KES_LEVEL / KES_LEVELS);\n    ensure_steps(list, "Frame Rate Limit", cap, OSK_ARRAY_COUNT(cap), OPT_KES_CAP, 0);\n    ensure_opt(list, "FPS Counter", 2, OPT_FPS, 0);\n', 1),
+        ('return i == (osk_ui_settings()->swap_sticks != 0) ? "PS3_LS" : "PS3_RS"; }',
+         'const int left = i == (osk_ui_settings()->swap_sticks != 0); return kes_xbox() ? (left ? "360_LS" : "360_RS") : left ? "PS3_LS" : "PS3_RS"; }', 1),
+        ('osk_ui_controls_remap(J_.remap_action, pressed)',
+         'osk_ui_controls_remap(J_.remap_action, kes_pad_pressed(pressed))', 1),
     ],
     "ui/ui_swf_skills.c": [ # its sky, piece by piece
         ('snprintf(req, sizeof req, "Press Triangle to make Legendary")', 'snprintf(req, sizeof req, "Press %s to make Legendary", kes_button_word(OSK_BTN_TRIANGLE))', 1),

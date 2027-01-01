@@ -39,7 +39,7 @@ cd "$out/build"
 ninja $(ninja -t targets all | grep -oE '^tools/(oskc/)?osk-[a-z0-9]+:' | tr -d : | sort -u) > "$out/build.log" 2>&1 || { tail -30 "$out/build.log"; exit 1; }
 
 i=$out/install
-cp "$here/install.py" "$i/"
+cp "$here/install.py" "$here/gait_clips.txt" "$i/"
 cp "$out"/build/tools/oskc/osk-* "$i/bin/"
 rm -f "$i"/bin/*.exe
 ${x}strip "$i"/bin/*

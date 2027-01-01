@@ -5,6 +5,7 @@
 #include "kes.h"
 #include "kes_letters.h"
 #include "platform/input.h"
+#include "app/data_check.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -128,11 +129,12 @@ enum { LOOK, ASK, WORK, SURE, STOPPING, TROUBLE };
 enum { START, AFTER, PLAY, QUIT };
 static struct {
     int is, row, rows[6], n, wait; /* wait: seconds until it starts by itself */
-    int playable, done, begun, renew, delete_, left, step, steps, secs;
+    int playable, fits, done, begun, renew, delete_, left, step, steps, secs; /* fits: the data that is there is what this program reads */
     float percent;
     char text[256], note[256], trouble[1600];
 } S;
 
+static const char k_old[] = "This version of the port needs new data for the game. With the old data parts of the game may not work.";
 static const char *how_long(int s, char *out, size_t cap) {
     const int m = s < 1800 ? (s + 59) / 60 : (s + 150) / 300 * 5;
     if (m >= 60) snprintf(out, cap, "%d h %d min", m / 60, m % 60);
@@ -142,7 +144,7 @@ static const char *how_long(int s, char *out, size_t cap) {
 static void rows(void) {
     S.n = S.row = 0;
     if (S.playable) {
-        S.rows[S.n++] = PLAY, S.rows[S.n++] = START;
+        S.rows[S.n++] = S.fits ? PLAY : START, S.rows[S.n++] = S.fits ? START : PLAY;
     } else S.rows[S.n++] = START, S.rows[S.n++] = AFTER;
     S.rows[S.n++] = QUIT;
 }
@@ -153,13 +155,13 @@ static void draw(u8 *px, int w, int h) {
     kes_words(px, w, h, 24, 0, 230, wide, S.is == WORK || S.is == SURE || S.is == STOPPING ? "Installing Skyrim" : "Skyrim");
     if (S.is == LOOK) kes_words(px, w, h, 200, 1, 170, wide, "Looking at your Skyrim files ...");
     if (S.is == TROUBLE) {
-        const int y = S.playable ? kes_words(px, w, h, 78, 1, 170, wide, "This version of the port has new data for the game. The old data can still be played.") + 22 : 100;
+        const int y = S.playable ? kes_words(px, w, h, 78, 1, 170, wide, S.fits ? "This version of the port has new data for the game. The old data can still be played." : k_old) + 22 : 100;
         kes_words(px, w, h, y, 1, 200, wide, S.trouble);
         kes_words(px, w, h, h - 40, 2, 150, wide, S.playable ? "A: try again      B: play" : "A: try again      B: quit");
     }
     if (S.is == ASK) {
         int y = kes_words(px, w, h, 78, 1, 170, wide,
-                          S.playable ? "This version of the port has new data for the game."
+                          S.playable ? S.fits ? "This version of the port has new data for the game." : k_old
                           : S.begun  ? "The installation is not finished. It goes on where it stopped."
                                      : "Your Skyrim files are here. This handheld now makes the game's data from them, once.") + 22;
         for (int i = 0; i < S.n; i++, y += 36) {
@@ -169,7 +171,7 @@ static void draw(u8 *px, int w, int h) {
                 snprintf(t, sizeof t, "%s: about %s", S.renew ? "Make it now" : S.begun ? "Go on" : "Install", how_long(S.left, a, sizeof a));
                 break;
             case AFTER: snprintf(t, sizeof t, "Your copied Skyrim files:  <  %s  >", S.delete_ ? "delete when done" : "keep"); break;
-            case PLAY: snprintf(t, sizeof t, "Play"); break;
+            case PLAY: snprintf(t, sizeof t, S.fits ? "Play" : "Play all the same"); break;
             default: snprintf(t, sizeof t, "Quit");
             }
             if (on)
@@ -202,7 +204,7 @@ static void heard(char *l) { /* a line of install.py's */
     *v++ = 0;
     int a = 0, b = 0;
     sscanf(v, "%d %d", &a, &b);
-    if (!strcmp(l, "playable")) S.playable = a;
+    if (!strcmp(l, "playable")) S.playable = a, S.fits = a && osk_data_check("ux0:data/opensk/", S.trouble, sizeof S.trouble), S.trouble[0] = 0;
     else if (!strcmp(l, "done")) S.done = a;
     else if (!strcmp(l, "begun")) S.begun = a;
     else if (!strcmp(l, "renew")) S.renew = a;

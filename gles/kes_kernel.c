@@ -2,6 +2,7 @@
 #include "kes.h"
 
 #include <fcntl.h>
+#include <psp2/appmgr.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/clib.h>
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -84,3 +86,16 @@ int sceIoGetstat(const char *path, SceIoStat *st) {
 }
 
 void osk_usb_link_start(void) {} /* app/vita/usblink.c: test runs over a Vita's cable */
+void osk_file_list_begin(const char *folder) { (void)folder; } /* platform/vita/file_list_vita.c: Linux knows itself what is not there */
+void osk_file_list_end(void) {}
+unsigned osk_boot_film_start(const char *path) { (void)path; return 0; } /* app/vita/boot_film.c: with the Vita's own player */
+void osk_boot_film_wait(int now) { (void)now; }
+void osk_boot_film_free(void) {}
+int sceAppMgrGetDevInfo(const char *dev, uint64_t *size, uint64_t *left) {
+    struct statvfs s;
+    const char *data = getenv("KES_DATA");
+    (void)dev;
+    if (statvfs(data && *data ? data : "data", &s) < 0) return -1;
+    *size = (uint64_t)s.f_blocks * s.f_frsize, *left = (uint64_t)s.f_bavail * s.f_frsize;
+    return 0;
+}

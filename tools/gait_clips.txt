@@ -1,0 +1,31 @@
+# Movement clips of the creatures that OpenSK-Vita's own list does not have (gles/kes_gaits.inc.h, gles/kes_move.inc.h): bends,
+# trots, steps to the side at a run, turns on the spot. Folder, behaviour project, clips; * also turned about left and right, = only that.
+ambient/chicken ChickenProject turnlcannedl90* turnlcannedl180*
+ambient/hare HareProject turncannedl90= turncannedl180*
+atronachflame AtronachFlame runbackward runforwardl walkforwardl
+atronachfrost AtronachFrostProject runb runl runr
+atronachstorm AtronachStormProject rootb rootf rootl rootr
+bear BearProject runforwardl runforwardr trotforward trotforwardl trotforwardr walkforwardl walkforwardr turncannedl90* turncannedl180*
+chaurus ChaurusProject backwardrun straferleft
+cow HighlandCowProject runforwardl runforwardr trotforward trotforwardl trotforwardr walkforwardl walkforwardr turncannedl90= turncannedl180*
+deer DeerProject runforwardl runforwardr trotforward trotforwardl trotforwardr walkforwardl walkforwardr turncannedl90= turncannedl180*
+dragonpriest Dragon_Priest mt_run_b mt_run_l mt_run_r
+dwarvenspherecenturion SphereCenturion combat_fastbackward combat_fastbackwardleft combat_fastbackwardright combat_fastforward combat_fastforwardleft combat_fastforwardright combat_fastleft combat_fastright mt_backward mt_backwardleft mt_backwardright mt_fastbackward mt_fastbackwardleft mt_fastbackwardright mt_fastforwardleft mt_fastforwardright mt_fastleft mt_fastright mt_forwardleft mt_forwardright mt_left mt_right
+dwarvensteamcenturion SteamProject mtfastbackward mtfastbackwardleft mtfastbackwardright mtfastforwardleft mtfastforwardright mtfastleft mtfastright
+falmer FalmerProject mtrunbackwards mtrunbackwardsleft mtrunbackwardsright mtrunforwardleft mtrunforwardright mtrunleft mtrunright
+frostbitespider FrostbiteSpiderProject backward_run left lift_run
+giant GiantProject runback runbackleft runbackright runforwardleft runforwardright runleft runright walkback walkbackleft walkbackright walkforwardleft walkforwardright walkleft walkright
+goat GoatProject runforwardl runforwardr walkforwardl walkforwardr turncannedl90* turncannedl180*
+hagraven HagravenProject runbackwards runbackwardsleft runbackwardsright runforwardleft runforwardright runleft runright
+horker HorkerProject runforwardr walkforwardl walkforwardr turncannedl90* turncannedl180*
+horse HorseProject runforwardl runforwardr trotforward trotforwardl trotforwardr turncannedl180 turncannedr180
+icewraith IceWraithProject runb runl
+mammoth MammothProject runforward_bankl runforward_bankr turncannedl180*
+mudcrab MudcrabProject backward_run left_run right_run
+sabrecat SabreCatProject runforwardl runforwardr trotforward trotforwardl trotforwardr walkforwardl walkforwardr turncannedl90 turncannedl180 turncannedr90 turncannedr180
+skeever SkeeverProject runforwardl runforwardr trotforward trotforwardl trotforwardr walkforwardl walkforwardr turncannedl90 turncannedl180 turncannedr90 turncannedr180
+slaughterfish SlaughterfishProject swim_backward swim_backwardl45 swim_backwardr45 swim_fastforwardl45 swim_fastforwardr45 swim_forwardl45 swim_forwardr45
+spriggan Spriggan runbackward runbackwardleft runbackwardright runforwardleft runforwardright runleft runright walkbackward walkbackwardleft walkbackwardright walkforwardleft walkforwardright walkleft walkright
+troll TrollProject mtrunforwardleft mtrunforwardright mtrunleft mtrunright
+werewolfbeast WerewolfBeastProject ww_runbackward ww_runbackwardleft ww_runbackwardright ww_runforwardleft ww_runforwardright ww_runleft ww_runright ww_walkbackward ww_walkbackwardleft ww_walkbackwardright ww_walkforwardleft ww_walkforwardright ww_walkleft ww_walkright
+wisp WispProject combat_walkf walkb walkl walkr
