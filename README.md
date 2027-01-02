@@ -26,7 +26,7 @@ Play **The Elder Scrolls V: Skyrim (2011)** on ARM64 Linux handhelds, powered by
 | muOS | `ROMS/Ports` for `Skyrim.sh`, `ports/opensk` for `opensk/` |
 | spruceOS | `Roms/PORTS` for `Skyrim.sh`, `Roms/ports/opensk` for `opensk/` |
 
-*Need [PortMaster](https://portmaster.games)?* Not required on KNULLI or BananaOS; recommended on other systems so the launcher gets your controls, screen size, and Python 3. To update later, just unpack a newer `skyrim.zip` over the old one — saves, settings, and data are kept. **1.5 needs new game data.** The first start offers to make it: that needs your Skyrim files in the folder again and takes up to as long as the first time. With the old data the game still starts and your saves load, but what is new in 1.5 is missing and parts may not work. Data you made on a PC is never touched: [make it anew](#converting-data-on-a-pc-instead-of-a-handheld) there and copy it over the old. Your saves work with both.
+*Need [PortMaster](https://portmaster.games)?* Not required on KNULLI or BananaOS; recommended on other systems so the launcher gets your controls, screen size, and Python 3. To update later, just unpack a newer `skyrim.zip` over the old one — saves, settings, and data are kept. **From 1.5.1 that is all. Coming from 1.4 or older, 1.5 needs new game data.** The first start offers to make it: that needs your Skyrim files in the folder again and takes up to as long as the first time. With the old data the game still starts and your saves load, but what is new in 1.5 is missing and parts may not work. Data you made on a PC is never touched: [make it anew](#converting-data-on-a-pc-instead-of-a-handheld) there and copy it over the old. Your saves work with both.
 
 ## Controls & In-Game Settings
 
@@ -50,9 +50,9 @@ Requires 64-bit ARM Linux, OpenGL ES 3.1, glibc 2.17+, SDL2, 1 GB+ RAM, and Pyth
 
 | Chip | Example handhelds | Status / Expected speed |
 |---|---|---|
-| **Allwinner H700** | RG34XX SP, RG35XX Plus/H/SP, RG28XX, RG40XX, RG CubeXX | **Tested (KNULLI)** — ~40 fps, or 57–60 with the limit `60` and a softer picture |
-| **Rockchip RK3566 / RK3568** | RG DS, RG353, RG503, RGB30, X55, Miyoo Flip | **Tested (BananaOS, RG DS)** — ~40 fps; with the limit `60` 40 in towns, 46–60 elsewhere |
-| **Rockchip RK3326** | R36S, R33S, RG351, ODROID-GO Advance | **Tested (dArkOS4Clone, R36S with 1 GB and with 512 MB)** — 1 GB: an even 30 with the limit `30`, 23–29 in towns. 512 MB: 20–30, set the limit `30` |
+| **Allwinner H700** | RG34XX SP, RG35XX Plus/H/SP, RG28XX, RG40XX, RG CubeXX | **Tested (KNULLI)** — ~40 fps, or 56–60 with the limit `60` and a softer picture |
+| **Rockchip RK3566 / RK3568** | RG DS, RG353, RG503, RGB30, X55, Miyoo Flip | **Tested (BananaOS, RG DS)** — ~40 fps; with the limit `60` 40 in towns, 45–60 elsewhere |
+| **Rockchip RK3326** | R36S, R33S, RG351, ODROID-GO Advance | **Tested (dArkOS4Clone, R36S with 1 GB and with 512 MB)** — set the limit `30`. 1 GB: 28–30 everywhere. 512 MB: 24 on average, 16–17 in the heaviest places |
 | **RK3399, S922X, Snapdragon** | RG552, Retroid Pocket 5, Odin 2 | Should be faster: up to 60 fps and the screen's own resolution — untested |
 | **Allwinner A133P** | TrimUI Smart Pro, Brick | PowerVR GPU — untested |
 | **Mali-400 / Mali-450 / 32-bit** | Miyoo Mini, RG35XX (2023), NextOS | Not supported |
@@ -82,12 +82,12 @@ The port does not go by device names: it measures how long the graphics chip, th
 
 Resolutions above the engine's own were tried on a PC so far, not on a fast handheld: reports are welcome.
 
-**The limit `60`, over the engine's 17 benchmark routes** (default quality, one run each; "slowest" = average of the slowest 5% of pictures):
+**The limit `60`, over the engine's 17 benchmark routes** (default quality; "slowest" = average of the slowest 5% of pictures):
 
-| | v1.5.1 | now |
+| | v1.5.1 | v1.5.2 |
 |---|---|---|
-| RG34XX SP | 53.9 fps, slowest 46.9 | **58.7 fps, slowest 55.9**; no route under 56.6 (the panel shows 59.6) |
-| RG DS | 51.0 fps, slowest 43.1 | 50.6 fps, slowest 45.9: 7 of 17 routes at 57-60, 5 at 46-54 (forest, a dragon fight, some dungeons), 5 at an even 40 (towns, Dragonsreach, a large fight) |
+| RG34XX SP | 53.9 fps, slowest 46.9 | **58.0 fps, slowest 53.3**; 16 of 17 routes at 56-60, a busy market 51.4 (the panel shows 59.6) |
+| RG DS | 51.0 fps, slowest 43.1 | 49.3 fps, slowest 42.6, so no faster: 6 of 17 routes at 57-60, 7 at 45-50 (forest, fights, some dungeons), 4 at about 40 (towns, Dragonsreach) |
 
 What it costs: on the RG34XX SP the world is mostly drawn at 50-57% of the picture's width and height, often without smooth edges. `Automatic` (40 fps) looks clearly sharper. On the RG DS it is the processor that sets the limit: its graphics driver needs twice as long for every object.
 
@@ -101,14 +101,18 @@ What it costs: on the RG34XX SP the world is mostly drawn at 50-57% of the pictu
 
 Earlier 8-save walk at 640 × 480: **39.1 fps** average on RG DS (lows 35), **37.5 fps** on R36S (lows 29). With OpenSK-Vita 1.3.0 + NPC movement fixes on RG34XX SP (12 saves): **38.9 fps** average.
 
+**The limit `30` on the R36S, v1.5.2, the same 17 routes** (two runs each): with 1 GB **29.2 fps**, slowest 27.0, no route under 27.7. With 512 MB **24.4 fps**, slowest 16.2; Solitude 16.3 and Karthspire 17.3 with short dips below 10.
+
 ### First-start shader cache
 The first start after installation pre-compiles the most common shaders behind a progress bar (~1 min 50 s on RG34XX SP) to avoid multi-second hitches in gameplay. Any newly encountered shaders are logged in `opensk/cache/needed.txt` and preloaded on future launches.
 
 ### What was tested
-- **v1.5.1 on RG34XX SP (KNULLI, 720 × 480):** installation on the handheld from a PC copy of Skyrim, the opening through Helgen, 12 saved games, menus and settings. On the PC, 57 scripted gameplay scenarios next to the unchanged engine. **Not run yet on other handhelds**; what follows was tested with earlier versions.
+- **v1.5.2 on RG34XX SP (KNULLI):** updating from v1.5.1, a complete first installation from a PC copy of Skyrim (22 minutes), a new game with that data, menus.
+- **v1.5.2 on RG34XX SP, RG DS (BananaOS) and two R36S (dArkOS4Clone, 1 GB and 512 MB):** start, logo film and title, and the 17 benchmark routes; menus on all but the one with 512 MB. **Not tried:** long sessions, and other handhelds and firmwares.
+- **v1.5.1 on RG34XX SP (KNULLI, 720 × 480):** installation on the handheld from a PC copy of Skyrim, the opening through Helgen, 12 saved games, menus and settings. On the PC, 57 scripted gameplay scenarios next to the unchanged engine.
 - **RG34XX SP (KNULLI, 720 × 480):** new game through Helgen roll call, character creation, combat, riding, all core menus, saving/loading, music/voices/SFX, buying, stealing, crafting stations (forge, grindstone, workbench, tanning rack, smelter), and a 48-save soak walk (17 minutes, zero crashes, ≥ 875 MB free RAM).
 - **RG DS (BananaOS, 640 × 480 upper screen):** 8-save scripted walk, menus, sound (earlier build; v1.3.0 verified in live Riverwood gameplay).
-- **R36S (dArkOS4Clone, 640 × 480, one with 1 GB and one with 512 MB), the version after 1.5.1:** started from the system's own menu with the pad: first start (107 s of building shaders with 512 MB), logo film, title, new game, menus, out with Select + Start; benchmark routes in Riverwood, Whiterun and Solitude. Data converted on a PC. Saved games and a long session were not tried there.
+- **R36S (dArkOS4Clone, 640 × 480, one with 1 GB and one with 512 MB), builds on the way to v1.5.2:** started from the system's own menu with the pad: first start (107 s of building shaders with 512 MB), logo film, title, new game, menus, out with Select + Start; benchmark routes in Riverwood, Whiterun and Solitude. Data converted on a PC. A long session was not tried there.
 - **R36S (ArkOS4Clone, 1 GB), an earlier version:** 8-save scripted walk + live controls without voices/music due to card space.
 - **Other firmwares (muOS, ROCKNIX, AmberELEC, dArkOS, spruceOS, CrossMix):** launcher and PortMaster packaging tested in simulated environments on PC; not yet run on physical hardware. Reports with `opensk/log.txt` are welcome.
 
