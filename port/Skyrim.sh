@@ -154,6 +154,11 @@ if ! have; then
   finish 1
 fi
 
+# The film before the title, for who adds it later (the installation finds it by itself)
+for f in BGS_Logo.bik Video/BGS_Logo.bik Data/BGS_Logo.bik Data/Video/BGS_Logo.bik data/BGS_Logo.bik; do
+  [ -f "$f" ] && [ ! -f "$data/intro.bik" ] && mv "$f" "$data/intro.bik"
+done
+
 ./opensk
 code=$?
 echo "opensk ended with $code"

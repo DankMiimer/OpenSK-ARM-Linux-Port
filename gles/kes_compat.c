@@ -23,7 +23,7 @@ static void constructors(int argc, char **argv, char **env) {
     for (Init **f = __init_array_start; f < __init_array_end; f++) (*f)(argc, argv, env);
 }
 static Main *s_main;
-static int start(int argc, char **argv, char **env) { return getenv("KES_INSTALL") ? kes_install() : s_main(argc, argv, env); }
+static int start(int argc, char **argv, char **env) { return getenv("KES_INSTALL") ? kes_install() : (kes_prof_open(), s_main(argc, argv, env)); }
 int __wrap___libc_start_main(Main *m, int argc, char **argv, Init *init, void (*fini)(void), void (*rtld_fini)(void), void *stack) {
     (void)init, (void)fini;
     s_main = m;

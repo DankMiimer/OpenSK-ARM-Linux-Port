@@ -1,0 +1,5 @@
+{
+  "all": {"engine": "/path/to/OpenSK-Vita", "results": "/path/for/results"},
+  "one": {"kind": "ssh", "host": "root@HANDHELD", "options": [], "folder": "/userdata/roms/ports/opensk-test", "front": "front.sh", "front_from": "front.arkos.sh"},
+  "two": {"kind": "share", "folder": "//HANDHELD/share/roms/ports/opensk-test"}
+}

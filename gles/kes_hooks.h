@@ -12,12 +12,26 @@ int kes_late(void); /* gxm_gles.c */
 float kes_cull_lod(void); /* how much simpler things in the distance are, 1 to 5 */
 float kes_shine_px(void); /* what is smaller mirrors nothing */
 unsigned kes_shadow_res(void); /* the shadow map's width: KES_SHADOW, or by how much memory there is */
+int kes_lean(void); /* there is little memory: textures and pictures are kept apart from what draws read (kes_quality.c) */
+#define KES_TEX 16 /* with the pool asked for: for one of these */
 void kes_no_room(unsigned bytes); /* for a picture of the interface: says so in the log */
 int kes_soft(void); /* can a program read the depth drawn so far? (gxm_gles.c) */
 float kes_cull_px(void); /* what is smaller than this and far away is left out (gfx_governor.h) */
+float kes_give(void); /* 0 .. 1: how much is given up for a steady 60 (kes_steady.c) */
+float kes_caster_least(void); /* so many times the engine's least size a thing that casts a shadow has (kes_steady.c) */
+unsigned kes_light_max(unsigned own); /* so many things a picture are lit by lamps in every pixel, 0: all (kes_quality.c) */
+float kes_light_px(void); /* and how large they have to be for it */
+float kes_relief_px(void); /* and where there is no sun, for showing what is carved on them at all */
+float kes_far_land(float px); /* how far off the distant land's shape may be (kes_steady.c) */
+float kes_coarse(void); /* so many times the engine's error a mesh may have */
+struct OskGov;
+extern unsigned *kes_kinds; /* kes_steady.c: counted there if it is not NULL */
+int kes_steady_gov(struct OskGov *g);
 void kes_world_done(void); /* the world is drawn, and somebody will read it (gxm_gles.c) */
 void kes_world_texts(void); /* the world is drawn, now come the texts and menus */
+void kes_bloom(const float grade[3][4], const float over[4], float black, float range); /* this picture's world can glow (gxm_gles.c) */
 int kes_read_image(const void *surf, unsigned w, unsigned h, void *dst); /* read back a small render target (save thumbnail) */
+int kes_backdrop(const void *picture, const void *full, const void *soft, float z_near, float z_far); /* what is behind a menu; 1: made, 2: one more picture, 0: not here */
 int kes_is_etc2(void); /* textures in .osk paks are ETC2 rather than BC/DXT */
 void kes_still(const void *p, unsigned size); /* a mesh's indices, which stay as they are (gxm_gles.c) */
 int kes_fps(void); /* pictures a second: 60, 40 or 30 (KES_FPS) */

@@ -84,12 +84,23 @@ int kes_quality_key(int mode) { /* "Visuals" and "Battery" were rows of the menu
  * was no room left for the pictures of a menu. */
 #define POOL 128u
 #define POOL_LARGE 192u /* from 3 GB on */
+/* What a draw can read is held in place by the driver, used or not; with 512 MB in all there was nothing left for the game itself. So
+ * with 1 GB and less the engine's first pool is ordinary memory with the textures and pictures in it, whose pages go back to the system
+ * once GL has them (tex_let_go in gxm_gles.c), and the second one, for what draws read, is as large as that needs. */
+#define POOL_1GB 72u
+#define POOL_LEAST 40u
+static double memory(void) { return (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGESIZE); }
+int kes_lean(void) {
+    static int on = -1;
+    if (on < 0) on = kes_env("KES_LEAN", memory() < 0.7e9 ? 2 : memory() < 1.2e9);
+    return on;
+}
 unsigned kes_quality_pool(void) {
     static unsigned mb;
     if (!mb) {
-        const double all = (double)sysconf(_SC_PHYS_PAGES) * (double)sysconf(_SC_PAGESIZE);
-        const int want = kes_env("KES_POOL", all > 2.6e9 ? (int)POOL_LARGE : all > 1.4e9 ? (int)POOL : 96);
-        mb = want < 96 ? 96u : want > 192 ? 192u : (unsigned)want;
+        const double all = memory();
+        const int least = kes_lean() ? 40 : 96, want = kes_env("KES_POOL", all > 2.6e9 ? (int)POOL_LARGE : all > 1.4e9 ? (int)POOL : !kes_lean() ? 96 : kes_lean() < 2 ? (int)POOL_1GB : (int)POOL_LEAST);
+        mb = want < least ? (unsigned)least : want > 192 ? 192u : (unsigned)want;
     }
     return mb;
 }
@@ -104,6 +115,7 @@ void kes_quality(OskQuality *q) {
     s_k = d < 0 ? kes_quality_low() : high;
     const u32 much = kes_quality_pool() >= POOL_LARGE ? 72u : 0u; /* more that was seen stays there; as much again is left for the menus */
     if (d >= 0 && q->extra_mem_mb < much) q->extra_mem_mb = much;
+    if (kes_quality_pool() <= POOL_LEAST) q->extra_mem_mb = 0;
     if (!d) return;
     snprintf(q->name, sizeof q->name, "level %d", kes_level());
     if (d < 0) {
@@ -135,11 +147,40 @@ void kes_quality(OskQuality *q) {
     q->lodblk_px = 24.f, to(&q->lodblk_px, v.lodblk_px); /* 0 means 24: OSK_LODBLK_PX */
     q->extra_mem_mb = (u32)((f32)v.extra_mem_mb * high + 0.5f);
     if (q->extra_mem_mb < much) q->extra_mem_mb = much;
-    if (kes_quality_pool() < POOL && q->extra_mem_mb > 24u) q->extra_mem_mb = 24u; /* the menus' pictures live there as well */
+    if (kes_quality_pool() < POOL && q->extra_mem_mb > 24u) q->extra_mem_mb = kes_quality_pool() > POOL_LEAST ? 24u : 0u; /* the menus' pictures live there as well */
     if (high >= 0.4f) q->detail_radius = v.detail_radius, q->terrain_radius = v.terrain_radius, q->point_lights_max = v.point_lights_max;
     if (high >= 0.6f) q->shadows_far = v.shadows_far;
     to(&q->ptc_radius, v.ptc_radius), to(&q->ptc_px, v.ptc_px), to(&q->ptc_px_max, v.ptc_px_max), to(&q->ptc_birth, v.ptc_birth);
     to(&q->gov_budget_ms, v.gov_budget_ms), to(&q->gov_auto_ms, v.gov_auto_ms), to(&q->gov_max_px, 12.f), to(&q->gov_lod_max, 2.f);
+}
+
+/* ---- lamps ---- */
+/* By lamplight the engine lights the largest dozen or two of a picture's things in every pixel, and all else at its corners only. What is carved or embossed does not
+ * show there: Dragonsreach's pillars were smooth, in the original they are covered with knots. That was for a Vita. Here three dozen more cost a Mali-G31 half a
+ * millisecond and bring most of it back; all of them cost it 5 of 25, for what is small and far away. So the first as a rule, and the rest where there is time for it
+ * when the picture has all its pixels (kes_smooth.c, kes_steady.c). The engine lets one go over into the other. */
+#define LIT 0.3f
+static float s_lit = LIT; /* 0: as the engine would .. 1: all */
+static float lit(void) {
+    static int own = -2;
+    if (own == -2) own = kes_env("KES_LIT", -1); /* percent */
+    return own >= 0 ? (float)own / 100.f : s_lit;
+}
+void kes_light_room(int more) {
+    const float to = more > 0 ? 1.f : more < 0 ? 0.f : LIT;
+    s_lit = s_lit < to ? fminf(to, s_lit + 0.1f) : fmaxf(to, s_lit - 0.15f);
+}
+int kes_light_any(void) { return lit() > 0.f; }
+unsigned kes_light_max(unsigned own) {
+    const float k = lit();
+    return !own || k >= 0.99f ? 0u : own + (unsigned)(400.f * k * k);
+}
+float kes_light_px(void) { return 48.f - 38.f * lit(); }
+/* What is carved shows by the light from all around as well (cg2essl.py, relief), and where there is no sun the engine draws without it: what is smaller than this */
+float kes_relief_px(void) {
+    static int own = -2;
+    if (own == -2) own = kes_env("KES_RELIEF", -1); /* pixels, for tests */
+    return own >= 0 ? (float)own : lit() > 0.f ? kes_light_px() : 1e9f;
 }
 
 /* ---- this layer's ---- */
@@ -148,8 +189,8 @@ int kes_quality_edges(void) { const int l = kes_level(); return l < 3 ? 0 : l < 
 void kes_quality_sizes(int *most, int *least) {
     const int l = kes_level();
     *most = l < 2 ? 50 : l < 4 ? 64 : l < 7 ? 70 : l < 9 ? 80 : 100;
-    *least = l < 4 ? 50 : l < 14 ? 64 : l < 16 ? 70 : l < 18 ? 80 : 100;
+    *least = l < 4 || (l < 16 && kes_cap() == 60) ? 50 : l < 14 ? 64 : l < 16 ? 70 : l < 18 ? 80 : 100;
     const int env = kes_env("KES_LEAST", 0);
     if (env > 0) *least = env < *most ? env : *most;
 }
-int kes_quality_shadow(void) { const int l = kes_level(); return l < 5 ? 512 : l < 18 ? 1024 : 2048; }
+int kes_quality_shadow(void) { const int l = kes_level(); return l < 5 || (kes_lean() > 1 && l < 18) ? 512 : l < 18 ? 1024 : 2048; }

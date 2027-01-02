@@ -52,8 +52,8 @@ mediump vec4 h_4(mediump vec4 v) { return v; }
 mediump vec4 h_4(mediump float v) { return vec4(v); }
 vec3 cg_xxx(float v) { return vec3(v); }
 mediump float kes_fade(mediump float k) { if (k <= 0.0) return 1.0; highp float w = 1.0 / gl_FragCoord.w; return clamp((w * (1.0 - gl_FragCoord.z) / max(1.0 - KES_LAST_DEPTH, 1e-6) - w) * k, 0.0, 1.0) * clamp(w * 0.004 - 0.1, 0.0, 1.0); }
-mediump vec4 kes_land(sampler2D s, highp vec2 t, highp vec2 d, mediump float b) { if (KES_LAND < 3) return texture(s, t, b); mediump vec4 c = vec4(0.0); for (int i = 1; i < KES_LAND; i++) c += texture(s, t + d * (float(i) - 0.5 * float(KES_LAND)), b); return c / float(KES_LAND - 1); }
-mediump vec4 kes_lean(sampler2D s, highp vec2 t) { if (KES_LAND < 2) return texture(s, t); highp vec2 x = dFdx(t), y = dFdy(t); highp float p = dot(x, x), q = dot(y, y); return texture(s, t, -0.5 * log2(clamp(max(p, q) / max(min(p, q), 1e-14), 1.0, 4.0))); }
+mediump vec4 kes_land(sampler2D s, highp vec2 t) { return texture(s, t, KES_LAND < 2 ? 0.0 : -0.75); }
+mediump vec4 kes_lean(sampler2D s, highp vec2 t) { return texture(s, t, KES_LAND < 2 ? 0.0 : -0.5); }
 """
 
 
@@ -467,19 +467,12 @@ def softened(path, text, defines):
 
 def slanted(path, text):
     """The land lies flat before the eye, and one sample of its texture is a smear there. The original filters it along its slant
-    (iMaxAnisotropy); a Vita cannot, and neither can a Mali-G31. kes_land (PRELUDE) takes one sample from a sharper level, as fits the
-    slant, or KES_LAND - 1 of them along it (gxm_gles.c: KES_LAND is 1, nothing of this, where the chip has such a filter itself)"""
-    head, main, body = text.rpartition("half4 main(")
-    at = body.index("{") + 1
-    body, n = re.subn(r"tex2D\((uLayer\d|uDiffuse), vUV\)", r"kes_land(\1, vUV, kes_d, kes_b)", body)
-    if not main or not n:
+    (iMaxAnisotropy); a Vita cannot, and neither can a Mali-G31. kes_land (PRELUDE) takes its sample from a sharper level (gxm_gles.c: KES_LAND is 1,
+    nothing of this, where the chip has such a filter itself). To work the slant out for every pixel cost that chip 1.6 ms of a picture."""
+    text, n = re.subn(r"tex2D\((uLayer\d|uDiffuse), vUV\)", r"kes_land(\1, vUV)", text)
+    if not n:
         raise SystemExit(path + ": another version of OpenSK-Vita?")
-    return head + main + body[:at] + """
-    float2 kes_x = ddx(vUV), kes_y = ddy(vUV);
-    float kes_p = dot(kes_x, kes_x), kes_q = dot(kes_y, kes_y);
-    float2 kes_d = (kes_p > kes_q ? kes_x : kes_y) / float(KES_LAND);
-    half kes_b = KES_LAND < 2 ? 0.0 : (half)(-0.5 * log2(clamp(max(kes_p, kes_q) / max(min(kes_p, kes_q), 1e-14), 1.0, KES_LAND < 4 ? 4.0 : float((KES_LAND - 1) * (KES_LAND - 1)))));
-""" + body[at:]
+    return text
 
 
 def soft_skin(path, text):
@@ -510,6 +503,70 @@ def soft_skin(path, text):
 """ + main + body
 
 
+def snowy(path, text):
+    """Snow, moss and ice that lie on rocks and roofs (osk/snow.h). The original decides for every pixel: the slope of the surface there, its normal map
+    included, against the game's noise, and what is over the line is snow and nothing else. Upstream mixes the snow's colour in by the vertex, a quarter
+    of it at least and never all: a smooth grey lump. Here the vertex hands on the slope, and the pixel decides. Far off, where nothing has its normal
+    map, what the texture paints darker than its surroundings is a crack and bare first"""
+    abi = open(os.path.join(os.path.dirname(path), "shader_abi.h"), encoding="utf-8").read()
+    row = {k: re.search(r"#define\s+%s\s+(\d+)" % k, abi) for k in ("OSK_M_POS_SCALE", "OSK_M_POS_BIAS")}
+    near = os.path.basename(path).startswith("litnm_")
+    def sub(old, new, text, count=1):
+        text, n = re.subn(old, new, text)
+        if n != count:
+            raise SystemExit(path + ": another version of OpenSK-Vita? (%s)" % old)
+        return text
+    if not all(row.values()):
+        raise SystemExit(path + ": another version of OpenSK-Vita?")
+    if path.endswith("_v.cg"):
+        m = re.search(r"float cover = osk_snow_mean\((?:dot\(n, (uDraw\[[\d +]+\])\.xyz\)|n\.z \* uSnow\.x) \* aColor\.a \+ ([\w\[\]. +]+)\);", text)
+        tint = re.search(r"osk_cover_tint\(([^,]+), cover\)", text)
+        if not m or not tint:
+            raise SystemExit(path + ": another version of OpenSK-Vita?")
+        up = (lambda v: "dot(%s, %s.xyz)" % (v, m[1])) if m[1] else (lambda v: "%s.z * uSnow.x" % v)
+        slope = "%s, %s, %s" % (up("t"), up("b"), up("n")) if near else "0.0, 0.0, " + up("n")
+        text = text.replace(tint[0], "half3(1.0, 1.0, 1.0)")
+        text = text.replace(m[0], m[0] + """
+    kSnow = half4((half3)(float3(%s) * aColor.a), (half)(%s));
+    kSnowAt = (aPos.xy * uMat[%s].xy + uMat[%s].xy) * 0.02;
+    kSnowRgb = half3(0.445, 0.483, 0.525) * osk_cover_tint(%s, 1.0);""" % (slope, m[2], row["OSK_M_POS_SCALE"][1], row["OSK_M_POS_BIAS"][1], tint[1]))
+        return sub(r"(out float2 vUV : TEXCOORD0,)", r"\1 out half4 kSnow : TEXCOORD10, out float2 kSnowAt : TEXCOORD11, out half3 kSnowRgb : TEXCOORD12,", text)
+    text = sub(r"main\(float2 vUV : TEXCOORD0,", "main(float2 vUV : TEXCOORD0, half4 kSnow : TEXCOORD10, float2 kSnowAt : TEXCOORD11, half3 kSnowRgb : TEXCOORD12, "
+               "uniform sampler2D uSnowNoise : TEXUNIT5,", text)
+    # the noise's values from 0.161 to 0.688 are 0 to 1 of the ramp
+    slope = "dot(n, kSnow.xyz)" if near else "kSnow.z + (half)12.0 * (d.g - (half)tex2Dlod(uDiffuse, float4(vUV, 0.0, 6.0)).g)"
+    text = sub(r"d\.rgb = lerp\(d\.rgb, half3\(0\.445, 0\.483, 0\.525\), v(?:VC|Sun)\.a\);", """{
+        float kes_s = %s + kSnow.w - ((half)tex2D(uSnowNoise, kSnowAt).r * (half)1.8975 - (half)0.3055);
+        d.rgb = lerp(d.rgb, kSnowRgb, (half)saturate(kes_s / max(abs(ddx(kes_s)) + abs(ddy(kes_s)), 0.1) + 0.5));
+    }""" % slope, text)
+    if not near and "uShadowMap" not in text: # lit_snow_nosh_v does not hand this on
+        text = sub(r"half4 vSun : TEXCOORD6,", "", text)
+    return text
+
+
+def relief(path, text):
+    """What is carved or cracked shows it in the shade, too: the light from all around is another for every slope (DirectionalAmbient), and the original
+    takes the normal map's. Upstream takes the vertex's: under a cloud, in the shadow and at night all was flat. Here the vertex hands on by how much that
+    light changes with the slope (its brightness, as a share of what arrives there), and the pixel goes by its own normal. Nothing handed on = no change"""
+    abi = open(os.path.join(os.path.dirname(path), "shader_abi.h"), encoding="utf-8").read()
+    if path.endswith("_v.cg"):
+        own = "osk_d_ambient(uDraw, n)" in text
+        row = re.search(r"#define\s+%s\s+(\d+)" % ("OSK_D_AMB" if own else "OSK_F_AMBIENT"), abi)
+        text, n = re.subn(r"(?<!\w)(vAmb = half4\(\(half3\)amb \* )", r"""{
+        float3 kes_w = %s;
+        kAmb = (half4)(float4(dot(kes_w, t), dot(kes_w, b), dot(kes_w, %s), -dot(kes_w, n)) / max(dot(amb, float3(0.3, 0.59, 0.11)), 0.001));
+    }
+    \1""" % (" + ".join("%s[%d].xyz * %s" % ("uDraw" if own else "uFrame", int(row[1]) + i, k) for i, k in enumerate(("0.3", "0.59", "0.11"))),
+            "bn" if re.search(r"float3 bn\b", text) else "n"), text)
+        text, m = re.subn(r"(out float2 vUV : TEXCOORD0,)", r"\1 out half4 kAmb : TEXCOORD13,", text)
+    else:
+        text, n = re.subn(r"half3 c = d\.rgb \* \(vAmb\.rgb \+", "half3 c = d.rgb * (vAmb.rgb * max((half)1.0 + dot(n, kAmb.xyz) + kAmb.w, (half)0.0) +", text)
+        text, m = re.subn(r"main\(float2 vUV : TEXCOORD0,", "main(float2 vUV : TEXCOORD0, half4 kAmb : TEXCOORD13,", text)
+    if n != 1 or m != 1:
+        raise SystemExit(path + ": another version of OpenSK-Vita?")
+    return text
+
+
 def source(path, defines):
     """the program's text, with our changes"""
     text = cpp.run(path, [os.path.dirname(path)], defines)
@@ -523,6 +580,10 @@ def source(path, defines):
         text = slanted(path, text)
     if re.fullmatch(r"lit(nm)?_(?!.*(at_|facegen|tint|eye|veil)).*f\.cg", os.path.basename(path)) and "OSK_ALPHA_TEST=1" not in defines: # paving, floors, walls: one sample, but a sharper one
         text = text.replace("tex2D(uDiffuse, vUV)", "kes_lean(uDiffuse, vUV)")
+    if re.fullmatch(r"litnm_.*[vf]\.cg", os.path.basename(path)):
+        text = relief(path, text)
+    if re.fullmatch(r"lit(nm)?_snow_.*[vf]\.cg", os.path.basename(path)):
+        text = snowy(path, text)
     if re.fullmatch(r"litnm_.*_ss_.*pl[12]_.*f\.cg", os.path.basename(path)):
         text = soft_skin(path, text)
     if os.path.basename(path).startswith("lit_decal_at_"): # paving, straw, dirt laid over the ground: blended, but there or not there, in steps

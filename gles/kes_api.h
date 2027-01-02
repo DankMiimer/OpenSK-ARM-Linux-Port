@@ -19,7 +19,7 @@
     X(glPolygonOffset) X(glProgramBinary) X(glProgramParameteri) X(glReadPixels) X(glRenderbufferStorage) \
     X(glSamplerParameteri) X(glScissor) X(glShaderSource) X(glStencilFuncSeparate) X(glStencilMask) \
     X(glStencilMaskSeparate) X(glStencilOpSeparate) X(glTexParameteri) X(glTexStorage2D) X(glTexSubImage2D) \
-    X(glUniform1i) X(glUniform2f) X(glUniform4i) X(glUnmapBuffer) X(glUseProgram) X(glVertexAttribBinding) \
+    X(glUniform1i) X(glUniform2f) X(glUniform2fv) X(glUniform3f) X(glUniform3fv) X(glUniform4i) X(glUnmapBuffer) X(glUseProgram) X(glVertexAttribBinding) \
     X(glVertexAttribFormat) X(glVertexBindingDivisor) X(glViewport)
 
 #define X(f) extern __typeof__(f) *kes_##f;
@@ -109,6 +109,9 @@ KES_API(X)
 #define glTexSubImage2D kes_glTexSubImage2D
 #define glUniform1i kes_glUniform1i
 #define glUniform2f kes_glUniform2f
+#define glUniform2fv kes_glUniform2fv
+#define glUniform3f kes_glUniform3f
+#define glUniform3fv kes_glUniform3fv
 #define glUniform4i kes_glUniform4i
 #define glUnmapBuffer kes_glUnmapBuffer
 #define glUseProgram kes_glUseProgram

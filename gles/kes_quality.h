@@ -11,7 +11,7 @@ extern "C" {
 #define KES_CAP_NONE -1 /* a picture goes up as soon as it is done */
 int kes_level(void);
 void kes_level_set(int level);
-int kes_cap(void); /* KES_CAP_*, 30, 40 or 60 */
+int kes_cap(void); /* KES_CAP_*, 30, 40 or 60: that is kept to, whatever has to be left out for it (kes_steady.c) */
 void kes_cap_set(int cap);
 int kes_cap_row(void); /* in the menu: Automatic, 30, 40, 60, Unlimited */
 void kes_cap_row_set(int row);
@@ -23,6 +23,7 @@ int kes_quality_edges(void);            /* smooth edges: 0 never, 1 where there 
 void kes_quality_sizes(int *most, int *least); /* of the world, percent */
 int kes_quality_shadow(void);           /* the shadow map's width; from the next start */
 unsigned kes_quality_pool(void);        /* megabytes of the engine's second pool of graphics memory */
+int kes_lean(void);                     /* 1: there is little memory, 2: there is very little: nothing of the graphics is kept twice */
 float kes_quality_low(void);            /* 0 from the middle up .. 1 at the lowest level */
 
 /* gxm_gles.c */

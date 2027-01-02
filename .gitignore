@@ -46,3 +46,11 @@
 !tools/package.sh
 !tools/letters.py
 !tools/gait_clips.txt
+!bench/
+!bench/*.py
+!bench/*.sh
+!bench/README.md
+!bench/devices.example.json
+!bench/scenarios_known.txt
+!bench/walks/
+!bench/walks/*.txt

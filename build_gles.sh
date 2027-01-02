@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds OpenSK-Vita's own renderer and program for ARM64 handhelds (see gles/). SYSROOT: include/{EGL,GLES3,KHR,SDL2}, lib/libSDL2.so
-# FFMPEG: the source from ffmpeg.org, unpacked (7.1.1): its WMA decoder and nothing else goes into the program (LGPL 2.1)
+# FFMPEG: the source from ffmpeg.org, unpacked (7.1.1): its decoders of WMA (voices, music) and Bink (the film before the title) and nothing else go into the program (LGPL 2.1)
 set -euo pipefail
 if [[ $# != 4 ]]; then
     echo "Usage: bash build_gles.sh UPSTREAM SYSROOT FFMPEG OUT" >&2
@@ -13,11 +13,11 @@ set -- "$1" "$2" "$4"
 mkdir -p "$3/wma"
 wma=$(realpath "$3/wma")
 mkdir -p "$3/licenses" && cp "$ffmpeg/COPYING.LGPLv2.1" "$3/licenses/LICENSE.ffmpeg"
-if [[ ! -f $wma/libavcodec/libavcodec.a ]]; then
+if [[ ! -f $wma/libavcodec/libavcodec.a ]] || ! grep -q 'define CONFIG_BINK_DECODER 1' "$wma/config_components.h"; then
     (cd "$wma"
     "$ffmpeg/configure" --arch=aarch64 --cpu=cortex-a53 --target-os=linux --enable-cross-compile --cross-prefix=aarch64-linux-gnu- --pkg-config=false \
         --disable-everything --disable-autodetect --disable-doc --disable-programs --disable-network --disable-avdevice --disable-avformat --disable-avfilter \
-        --disable-swscale --disable-swresample --disable-postproc --disable-debug --disable-pthreads --enable-static --disable-shared --enable-decoder=wmav2
+        --disable-swscale --disable-swresample --disable-postproc --disable-debug --disable-pthreads --enable-static --disable-shared --enable-decoder=wmav2,bink,binkaudio_dct,binkaudio_rdft
     echo "CFLAGS += -include $here/gles/kes_glibc.h -ffunction-sections -fdata-sections -ffile-prefix-map=$ffmpeg=ffmpeg -ffile-prefix-map=$here/gles=gles" >> ffbuild/config.mak
     make -j "${JOBS:-8}" && aarch64-linux-gnu-strip -g libav*/*.a) > "$wma.log" 2>&1 || { tail -n 20 "$wma.log" >&2; exit 1; }
 fi

@@ -2,7 +2,7 @@ What is in this package, and under which license. The texts are in this folder. 
 
 opensk (the program), Skyrim.sh, install/install.py: MIT
   OpenSK-Vita by its authors (github.com/j-w-i/OpenSK-Vita), with this port (github.com/DankMiimer/OpenSK-ARM-Linux-Port).
-  Includes FFmpeg 7.1.1's WMA decoder (libavcodec/libavutil, LGPL 2.1 or later, ffmpeg.org), built with the configure line in build_gles.sh;
+  Includes FFmpeg 7.1.1's decoders of WMA and Bink (libavcodec/libavutil, LGPL 2.1 or later, ffmpeg.org), built with the configure line in build_gles.sh;
   its source is offered next to this package's download
 install/bin/osk-*, install/scripts, install/tools: MIT
   OpenSK-Vita's converters, with this port's changes (tools/patch_oskc.py). In them: meshoptimizer (MIT), stb_truetype (MIT or public

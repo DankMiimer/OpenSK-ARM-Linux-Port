@@ -8,6 +8,8 @@ import pathlib
 
 RATIO = "(960.f / 544.f)"
 END = None  # in place of a text to change: at the end of the file
+# one picture more on its way than the engine has (gxm_gles.c, ahead): what is written anew for each is there once more
+AHEAD = '#include "gfx_internal.h"\n#undef GFX_FRAMES_IN_FLIGHT\n#define GFX_FRAMES_IN_FLIGHT 4\n'
 FILES = {
     "app/data_check.c": [ # what it says when the data does not fit: here it is made on the handheld itself, or on a PC (README.md)
         ("The game files on this Vita were made by an older version of OpenSK-Vita. Parts of the game will not work.\\n\\n\"\n"
@@ -21,6 +23,20 @@ FILES = {
         ("%u game files on this Vita are missing or are not the newest ones (%s%s).\\n\\nOn your computer, start the installer and choose Copy to the Vita again.",
          "%u files of the game's data are missing or not whole (%s%s).\\n\\nPlease copy them again, or make them anew: README.md says how.", 1),
     ],
+    "gfx/vita/gfx_bench.c": [ # pictures of test runs: as the player sees them, of the next picture that is handed in
+        ("    u32 last = g_gfx.frame - 1;\n    osk_gfx_wait_frame(last);\n",
+         "    extern int kes_shot_next(const char *path);\n    return kes_shot_next(path);\n    u32 last = g_gfx.frame - 1;\n    osk_gfx_wait_frame(last);\n", 1),
+    ],
+    "app/app_script.c": [ # ... and a script's of the one that is being made, not of the one behind it, which may have gone on to the next step
+        ("SC.shot = 7000u + SC.shots++, printf(\"script: picture %u = %s\\n\", SC.shot, a); return 0; }",
+         "extern int gfx_bench_screenshot(const char *path); char to[120]; snprintf(to, sizeof to, \"ux0:data/opensk/shot_%s.bmp\", a); gfx_bench_screenshot(to), printf(\"script: picture %u = %s\\n\", 7000u + SC.shots++, a); return 0; }", 1),
+    ],
+    "app/route.c": [ # the recorder: what this layer knows of a picture (kes_prof.c), in microseconds
+        ("C_SHADOW_US, C_UNSEEN,", "C_SHADOW_US, C_UNSEEN, C_KES, C_KES_END = C_KES + 8,", 1),
+        ("\"shadow_us\", \"unseen\"};", "\"shadow_us\", \"unseen\", \"kes_game_us\", \"kes_draw_us\", \"kes_all_us\", \"kes_busy_us\", \"kes_chip_us\", \"kes_size\", \"kes_edges\", \"kes_fps\", \"kes_pic\"};", 1),
+        ("    row[C_FRAME_MS] = osk_prof_last_frame_ms();\n",
+         "    row[C_FRAME_MS] = osk_prof_last_frame_ms();\n    { extern void kes_times(float out[5]), kes_look_now(float out[4]); kes_times(row + C_KES), kes_look_now(row + C_KES + 5); }\n", 1),
+    ],
     "app/quality.c": [
         ("void osk_quality_snap_res(u32 *w, u32 *h) {\n", "void osk_quality_snap_res(u32 *w, u32 *h) {\n    if (kes_size_take(*w, *h)) return;\n", 1),
         ("        q->pacing = OSK_QUALITY_PACING_VBLANK;\n        q->vblank_interval = 1;\n        q->frame_budget_ms = 16.7f;\n        q->frame_dt = 1.f / 60.f;\n", # KES_FPS
@@ -33,7 +49,47 @@ FILES = {
         ("        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n",
          "        snprintf(q->name, sizeof q->name, id == OSK_QUALITY_VISUALS ? \"visuals\" : \"battery\");\n        q->pacing = OSK_QUALITY_PACING_VBLANK;\n", 1),
     ],
+    "platform/host/thread_host.c": [ # who a picture waits for, and who can wait (kes_thread_rank, kes_kernel.c)
+        ("struct OskThread {\n", "extern void kes_thread_rank(int rank) __attribute__((weak));\nstruct OskThread {\n    int rank;\n", 1),
+        ("    OskThread *t = p;\n    t->result", "    OskThread *t = p;\n    if (kes_thread_rank) kes_thread_rank(t->rank);\n    t->result", 1),
+        ("    t->result = 0;\n    t->stack",
+         "    t->result = 0;\n    t->rank = !name ? 0 : !strcmp(name, \"osk_render\") ? 1 : !strcmp(name, \"osk_io\") || !strcmp(name, \"osk_shapes\") ||"
+         " !strcmp(name, \"osk_read_ahead\") || !strcmp(name, \"osk_save_io\") ? -1 : 0;\n    t->stack", 1),
+        ("#include <stdio.h>\n", "#include <stdio.h>\n#include <string.h>\n", 1),
+    ],
     "app/app.c": [
+        # arrows that stick in something, lie about or are dropped: the model of the record is a full quiver (Weapons/Iron/IronArrow.nif), the original shows
+        # the one its projectile flies with. 468 placed ones, targets and straw men all over the land
+        ("/* The arrows an archer has on its back and on the string. */\n",
+         """u64 kes_lies_mesh(u32 form, u64 own);
+u64 kes_lies_mesh(u32 form, u64 own) {
+    OskRecAmmo a;
+    OskRecProj p;
+    return form && osk_rec_lookup_row(&CB.ammo, form, &a, sizeof a) && osk_rec_lookup_row(&CB.proj, a.projectile, &p, sizeof p) && p.model_key &&
+                   osk_assets_find(p.model_key, NULL) ? p.model_key : own;
+}
+int kes_arrow_model(u64 key);
+int kes_arrow_model(u64 key) { /* does an arrow fly with this one? */
+    static u64 k[64];
+    static u32 n;
+    OskRecAmmo a;
+    OskRecProj p;
+    for (u32 i = 0; !n && i < 1000u && osk_rec_lookup_row_at(&CB.ammo, i, &a, sizeof a); i++)
+        if (n < OSK_ARRAY_COUNT(k) && osk_rec_lookup_row(&CB.proj, a.projectile, &p, sizeof p) && p.model_key) k[n++] = p.model_key;
+    for (u32 i = 0; i < n; i++) if (k[i] == key) return 1;
+    return 0;
+}
+/* The arrows an archer has on its back and on the string. */
+""", 1),
+        ("            key = items_mesh_exists(it.model_key) ? it.model_key : 0;\n", "            key = items_mesh_exists(it.model_key) ? kes_lies_mesh(d->form, it.model_key) : 0;\n", 1),
+        # the console's coc: BleakFallsBarrow01 is "Bleak Falls Barrow", WhiterunBanneredMare "The Bannered Mare"
+        ("    con_plain(name, want, sizeof want);\n", "    con_plain(name, want, sizeof want);\n    for (u32 e = (u32)strlen(want); e > 1 && want[e - 1] >= '0' && want[e - 1] <= '9';) want[--e] = 0;\n", 1),
+        ("        con_plain(text, plain, sizeof plain);\n        const u32 n = (u32)strlen(plain), w = (u32)strlen(want);\n",
+         "        con_plain(text, plain, sizeof plain);\n        if (!strncmp(plain, \"the\", 3)) memmove(plain, plain + 3, strlen(plain + 3) + 1);\n        const u32 n = (u32)strlen(plain), w = (u32)strlen(want);\n", 1),
+        # who cannot die is down for 5 seconds and gets up with a hundredth of his health, as measured in the original (docs/audit/SIDE_BY_SIDE.md
+        # there; fBleedoutMin is 5): was 10 s and a third. Not 1 or less, which would send him down again at once.
+        ("    if (bc) bc->av.essential_down = 1;\n",
+         "    if (bc) bc->av.essential_down = 1, bc->av.cur[0] = fmaxf(2.f, bc->av.base[0] * 0.01f);\n", 1),
         ("            osk_dialogue_bark(ref, c->flees ? CB_SAYS('F', 'L', 'E', 'E') : CB_SAYS('T', 'A', 'U', 'T'), 0);\n            c->chat_at = CB.clock + 3.f + 7.f * cb_rand();\n",
          "            osk_dialogue_bark(ref, c->flees ? CB_SAYS('F', 'L', 'E', 'E') : CB_SAYS('T', 'A', 'U', 'T'), 0);\n            c->chat_at = CB.clock + 10.f + 20.f * cb_rand(); /* (fCombatDialogueTauntMinElapsedTime, .._Max) */\n", 1),
         ('            c->chat_at = CB.clock + 5.f + 10.f * cb_rand();\n',
@@ -292,7 +348,11 @@ u16 kes_strike_ground(const OskCollisionWorld *w, const f32 pos[3]) {
 }
 """, 1),
     ],
-    "app/app_mount.inc.h": [("event, osk_strike_ground(A.col, s_mount.pos)", "event, kes_strike_ground(A.col, s_mount.pos)", 1)],
+    "app/app_mount.inc.h": [
+        ("event, osk_strike_ground(A.col, s_mount.pos)", "event, kes_strike_ground(A.col, s_mount.pos)", 1),
+        # after a journey he sits on his horse again, also when it was put on firm ground a little off before he was (settle, actor.c)
+        ("(as.dragon ? 2500.f * 2500.f : 256.f * 256.f) || !osk_mount_resume", "2500.f * 2500.f || !osk_mount_resume", 1),
+    ],
     "app/app_beast.inc.h": [("name, osk_strike_ground(A.col, BF.pos)", "name, kes_strike_ground(A.col, BF.pos)", 1)],
     "gfx/vita/gfx_decal.c": [ # rings on water (kes_rings.inc.h)
         ("static Decal s_pool[OSK_GFX_MAX_DECALS];\n", "static Decal s_pool[OSK_GFX_MAX_DECALS];\n"
@@ -380,6 +440,21 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
          "    if (talk_pick(eye, fwd, &pk) && pk.dist < hit.distance + 16.f) return;\n", 1),
     ],
     "gfx/vita/gfx_gxm.c": [
+        # little memory (kes_quality.c): textures and pictures in the first pool, what draws read in the second, and nothing of the one in the other
+        ("    const int *order = k_order[prefer == GFX_POOL_MAIN];\n",
+         "    static const int k_lean[2][3] = {{GFX_POOL_MAIN, -1, -1}, {GFX_POOL_CDRAM, GFX_POOL_MAIN, -1}};\n"
+         "    const int *order = kes_lean() ? k_lean[prefer >= KES_TEX] : k_order[(prefer & ~KES_TEX) == GFX_POOL_MAIN];\n", 1),
+        ("gfx_mem_alloc(vdm_size, 4096, GFX_POOL_MAIN, &vdm) || gfx_mem_alloc(vert_size, 4096, GFX_POOL_MAIN, &vring)",
+         "gfx_mem_alloc(vdm_size, 4096, GFX_POOL_MAIN | KES_TEX, &vdm) || gfx_mem_alloc(vert_size, 4096, GFX_POOL_MAIN | KES_TEX, &vring)", 1), # (nor are these used here)
+        ("gfx_mem_alloc(frag_size, 4096, GFX_POOL_MAIN, &fring)", "gfx_mem_alloc(frag_size, 4096, GFX_POOL_MAIN | KES_TEX, &fring)", 1),
+        ("gfx_mem_alloc(fb_size, 256u << 10, GFX_POOL_CDRAM, &g_gfx.disp_mem[i])", "gfx_mem_alloc(fb_size, 256u << 10, GFX_POOL_CDRAM | KES_TEX, &g_gfx.disp_mem[i])", 1),
+        ("        memset(g_gfx.disp_mem[i].ptr, 0, fb_size);\n", "        if (!kes_lean()) memset(g_gfx.disp_mem[i].ptr, 0, fb_size);\n", 1),
+        ("SCE_GXM_DEPTHSTENCIL_SURFACE_ALIGNMENT, GFX_POOL_MAIN, &g_gfx.depth_mem)", "SCE_GXM_DEPTHSTENCIL_SURFACE_ALIGNMENT, GFX_POOL_MAIN | KES_TEX, &g_gfx.depth_mem)", 1),
+        ("gfx_mem_alloc(pbuf_size, 4096, GFX_POOL_MAIN, &pbuf)", "gfx_mem_alloc(pbuf_size, 4096, GFX_POOL_MAIN | KES_TEX, &pbuf)", 1),
+        ("diag_file_u32(\"gfx_cdram_mb\", 80, NULL)", "diag_file_u32(\"gfx_cdram_mb\", kes_lean() ? 144 : 80, NULL)", 1), # (pages that are not used are none)
+        ("        if (mb > 104) mb = 104;\n", "        if (mb > 144) mb = 144;\n", 1),
+        ("    u32 want = cdram2_size(0);\n", "    u32 want = kes_lean() ? 0u : cdram2_size(0);\n", 1),
+        ("#include \"gfx_internal.h\"\n", AHEAD, 1),
         # a texture's levels blend into one another: without it the ground has hard lines between sharp and smeared, which walk along with the player
         ("            g_gfx_mip_nearest = diag_file_num(\"tex_mip_nearest.txt\", 1, &ff) != 0;", "            extern int kes_env(const char *name, int def);\n            g_gfx_mip_nearest = !kes_env(\"KES_TRILINEAR\", 1);", 1),
         ("g_gfx.cfg.frame_ring_bytes = 256u << 10;", "g_gfx.cfg.frame_ring_bytes = 640u << 10;", 1), # with room for them
@@ -387,19 +462,178 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("static const u16 k_res[GFX_RES_COUNT][2]", "static u16 k_res[GFX_RES_COUNT][2]", 1),
         ("static u32 res_index(u32 w, u32 h) {\n", "static u32 res_index(u32 w, u32 h) {\n    if (kes_size_is(w, h)) { k_res[3][0] = (u16)w, k_res[3][1] = (u16)h; return 3; }\n", 1),
         ("{ return atomic_exchange_explicit(&s_flip_late_us, -1, memory_order_relaxed); }", "{ return kes_late(); }", 1), # whether there is time left
+        ("    gfx_glow_mix();\n", "    gfx_glow_mix();\n    { extern void kes_bloom_tell(void); kes_bloom_tell(); }\n", 1), # the glow around what is bright
         ("    if (post || gfx_save_picture_wanted()) {\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n",
          "    if (post || gfx_save_picture_wanted()) {\n        kes_world_done();\n        sceGxmEndScene(g_gfx.ctx, NULL, NULL);\n", 1),
         ("    gfx_fade_screen();\n    gfx_text_flush();\n", "    gfx_fade_screen();\n    kes_world_texts();\n    gfx_text_flush();\n", 1), # which can have been drawn smaller
     ],
-    "gfx/vita/gfx_shadow.c": [ # people's & dragons' shadows: live every frame across 9 atlas slots (fits in depth_mem at 512/1024/2048)
+    "gfx/vita/gfx_shadow.c": [
+        ("    return gfx_mem_alloc(bytes, 1024, GFX_POOL_CDRAM, &S.pool_mem)", "    return gfx_mem_alloc(bytes, 1024, GFX_POOL_CDRAM | KES_TEX, &S.pool_mem)", 1),
+        ("        if (gfx_mem_alloc(sm_bytes, 64, GFX_POOL_CDRAM, &S.sun_mem[i])", "        if (gfx_mem_alloc(sm_bytes, 64, GFX_POOL_CDRAM | KES_TEX, &S.sun_mem[i])", 1),
+        ("#include \"gfx_internal.h\"\n", AHEAD, 1), # people's & dragons' shadows: live every frame across 9 atlas slots (fits in depth_mem at 512/1024/2048)
         ("#define SH_MAX_CASTERS 2560u", "#define SH_MAX_CASTERS 4096u", 1),
         ("#define SH_ST_MAX      2560u", "#define SH_ST_MAX      4096u", 1),
         ("#define SH_ST_AT_MAX   700u ", "#define SH_ST_AT_MAX   1400u ", 1),
         ("S.quality == 1u ? 512u : 1024u;", "S.quality == 1u ? 512u : kes_shadow_res();", 1),
-        # and of a map's tile only the piece they cover now, or did the last time: all of it, for four tiles, are seven screens' pixels
-        # who is ten metres away or more: with every third picture
+        # where there is little time small things cast none: a tile of the map is drawn in one picture, which takes the longer for it
+        ("static u32 hash_u32(u32 h, u32 v) {\n", "static f32 s_kes_least = 1.0f; /* as long as the map that is being drawn is the newest */\nstatic u32 hash_u32(u32 h, u32 v) {\n", 1),
+        ("    } else if (r < 42.0f) {\n", "    } else if (r < 42.0f * s_kes_least) {\n", 1),
+        ("    return mh < 20.0f || sd->index_count < 16u ? -1 : 0;\n", "    return mh < 20.0f * s_kes_least || sd->index_count < 16u ? -1 : 0;\n", 1),
+        ("    make_box(B, view, force_sun);\n    S.st_n = 0;\n", "    make_box(B, view, force_sun);\n    S.st_n = 0;\n    s_kes_least = kes_caster_least();\n", 1),
+    ],
+    "world/world.c": [ # an arrow in the world is one arrow and no quiver (below, app/app.c)
+        ("static void stand_ins(CellSlot *s) {\n",
+         """u64 kes_lies_mesh(u32 form, u64 own); /* app/app.c */
+static int kes_stands(const OskCellRef *r, const u64 *keys, u32 nkeys, OskWorldStandIn *si) {
+    const int is = s_stand.what(s_stand.user, r->form_id, si);
+    const u32 base = is ? si->base : r->base_form_id;
+    const u64 own = is ? si->mesh : r->mesh_index < nkeys ? keys[r->mesh_index] : 0, m = own ? kes_lies_mesh(base, own) : 0;
+    if (!m || m == own) return is;
+    si->base = base, si->mesh = m, si->radius = 40.f;
+    return 1;
+}
+static void stand_ins(CellSlot *s) {
+""", 1),
+        ("        if (!s_stand.what(s_stand.user, refs[i].form_id, &si)) continue;\n        if (si.base && si.mesh) {",
+         "        if (!kes_stands(&refs[i], (const u64 *)(const void *)(s->payload + h->mesh_offset), h->mesh_count, &si)) continue;\n        if (si.base && si.mesh) {", 1),
+        ("if (!W.scratch[i] || !s_stand.what(s_stand.user, refs[i].form_id, &si) ||", "if (!W.scratch[i] || !kes_stands(&refs[i], key, h->mesh_count, &si) ||", 1),
+    ],
+    "gfx/gfx_lightset.h": [ # lamps (kes_quality.c)
+        ("#define OSK_LSET_PIXEL_PX 48.0f", "float kes_light_px(void);\n#define OSK_LSET_PIXEL_PX kes_light_px()", 1),
     ],
     "gfx/vita/gfx_submit.c": [
+        ("            osk_lcap_end(&s_lcap, osk_lcap_max(view->light_set_cap, s_gov.on ? s_gov.pl_px : 0.0f, s_gov.cfg.pl_max_px));",
+         "            osk_lcap_end(&s_lcap, kes_light_max(osk_lcap_max(view->light_set_cap, s_gov.on ? s_gov.pl_px : 0.0f, s_gov.cfg.pl_max_px)));", 1),
+        # a steady 60 (kes_steady.c): a number of draws that fit, and simpler shapes, in real pixels
+        ("        if (g_gfx.cfg.vblank_interval) osk_gov_feedback(&s_gov, (f32)flip_late * 1e-3f);\n", "        if (kes_steady_gov((struct OskGov *)&s_gov)) {}\n        else if (g_gfx.cfg.vblank_interval) osk_gov_feedback(&s_gov, (f32)flip_late * 1e-3f);\n", 1),
+        ("    pc.lod_px = osk_gov_lod_px(&s_gov, g_gfx.mesh_lod_px);\n    pc.lod_px_base = g_gfx.mesh_lod_px;\n",
+         "    s_kes_coarse = kes_coarse(), s_kes_near = 1.0f - 0.6f * kes_give();\n    pc.lod_px = osk_gov_lod_px(&s_gov, g_gfx.mesh_lod_px * s_kes_coarse);\n    pc.lod_px_base = g_gfx.mesh_lod_px * s_kes_coarse;\n", 1),
+        ("pc.lodblk_lod_px = view->world_map ? GFX_MAP_LAND_PX : g_gfx.lodblk_lod_px;", "pc.lodblk_lod_px = view->world_map ? GFX_MAP_LAND_PX : kes_far_land(g_gfx.lodblk_lod_px);", 1),
+        ("static PrepItem s_pi[GFX_MAX_DRAWS]", "static f32 s_kes_coarse = 1.0f, s_kes_near = 1.0f; /* (of this picture) */\nstatic PrepItem s_pi[GFX_MAX_DRAWS]", 1),
+        ("    osk_gov_add_ex(&s_gov, s_pi[i].rpx >= 0.0f, s_pi[i].rpx, s_pi[i].tris, s_pi[i].plv ? 0u : s_pi[i].pl, s_pi[i].at);\n}\n",
+         "    osk_gov_add_ex(&s_gov, s_pi[i].rpx >= 0.0f, s_pi[i].rpx, s_pi[i].tris, s_pi[i].plv ? 0u : s_pi[i].pl, s_pi[i].at);\n"
+         "    if (kes_kinds) { /* KES_STATS: what is drawn, by why it is not left out */\n"
+         "        const OskDrawItem *it = &c->list->items[i];\n        const u32 pass = (u32)(it->sort_key >> OSK_SORT_PASS_SHIFT);\n"
+         "        kes_kinds[s_pi[i].rpx >= 0.0f ? (s_pi[i].rpx < s_gov.cull_px ? 0 : s_pi[i].rpx < 2.0f * s_gov.cull_px ? 1 : 2) : s_pi[i].out ? 9 : it->lod ? 3 : is_skinned_item(it, s_pi[i].mesh_of) ? 4 : "
+         "pass == OSK_PASS_TRANSLUCENT ? 5 : pass == OSK_PASS_TERRAIN ? 6 : pass == OSK_PASS_OPAQUE || pass == OSK_PASS_ALPHA_TEST ? 7 : 8]++;\n    }\n}\n", 1),
+        ("osk_gov_far(k, c->proj_scale)", "osk_gov_far(k * s_kes_near, c->proj_scale)", 2),
+        ("osk_gov_far(s_pi[i].k, c->proj_scale)", "osk_gov_far(s_pi[i].k * s_kes_near, c->proj_scale)", 1),
+        ("                        if (eff_lod_px > 7.0f) eff_lod_px = 7.0f;\n                    } else if (rpx > 120.0f && eff_lod_px > 2.2f) {\n                        eff_lod_px = 2.2f;\n",
+         "                        if (eff_lod_px > 7.0f * s_kes_coarse) eff_lod_px = 7.0f * s_kes_coarse;\n                    } else if (rpx > 120.0f && eff_lod_px > 2.2f * s_kes_coarse) {\n                        eff_lod_px = 2.2f * s_kes_coarse;\n", 1),
+        ("                if (item_lod_px > 7.0f) item_lod_px = 7.0f;\n", "                if (item_lod_px > 7.0f * s_kes_coarse) item_lod_px = 7.0f * s_kes_coarse;\n", 1),
+        ("                if (item_lod_px > 2.2f) item_lod_px = 2.2f;\n", "                if (item_lod_px > 2.2f * s_kes_coarse) item_lod_px = 2.2f * s_kes_coarse;\n", 1),
+        ("/* Pass B, order-independent part: governor scale, point-light reach, state key (into s_keys[1][i]), block eligibility,\n",
+         "/* how far it is for the order of drawing: half way between its middle and its near side */\n"
+         "static f32 kes_near_side(const PrepCtx *c, u32 i, const OskDrawItem *it, f32 said) {\n"
+         "    const GfxMeshObj *m = s_pi[i].mesh_of;\n"
+         "    if (!m) return said;\n"
+         "    if (fp_item(it)) return 0.0f;\n"
+         "    const f32 *w = it->world, *e = c->view->cam_pos;\n"
+         "    f32 q[3] = {m->sphere[0], m->sphere[1], m->sphere[2]}, r = m->sphere[3];\n"
+         "    if (w) {\n"
+         "        for (int k = 0; k < 3; k++) q[k] = w[4 * k] * m->sphere[0] + w[4 * k + 1] * m->sphere[1] + w[4 * k + 2] * m->sphere[2] + w[4 * k + 3];\n"
+         "        r *= sqrtf(w[0] * w[0] + w[4] * w[4] + w[8] * w[8]);\n"
+         "    }\n"
+         "    return sqrtf((q[0] - e[0]) * (q[0] - e[0]) + (q[1] - e[1]) * (q[1] - e[1]) + (q[2] - e[2]) * (q[2] - e[2])) - 0.5f * r;\n"
+         "}\n"
+         "/* Pass B, order-independent part: governor scale, point-light reach, state key (into s_keys[1][i]), block eligibility,\n", 1),
+        # what stands wholly behind something else is not drawn (kes_behind.c)
+        ("static int item_outside(const PrepCtx *c, u32 i, PrepWorldCache *wc) {\n",
+         "#include \"kes_behind.h\"\n"
+         "static u8 s_behind_mark[GFX_MAX_DRAWS];\n"
+         "/* The same for a body: the box around all that its bones move, of every piece of it that is drawn. */\n"
+         "static int kes_body_behind(const PrepCtx *c, u32 i) {\n"
+         "    const OskDrawItem *items = c->list->items, *it = &items[i];\n"
+         "    const OskSkinView *s = s_pi[i].mesh_of->skv;\n"
+         "    if (!s) return 0;\n"
+         "    const u32 *first = (const u32 *)(s + 1);\n"
+         "    const f32(*ball)[4] = (const f32(*)[4])(first + s->submeshes + 1u);\n"
+         "    f32 lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};\n"
+         "    u32 a = i, b = i + 1u;\n"
+         "    while (a && items[a - 1u].world == it->world && items[a - 1u].mesh == it->mesh) a--;\n"
+         "    while (b < c->n && items[b].world == it->world && items[b].mesh == it->mesh) b++;\n"
+         "    for (; a < b; a++) {\n"
+         "        const u32 sub = items[a].submesh;\n"
+         "        if (sub >= s->submeshes || !items[a].bones) return 0;\n"
+         "        for (u32 j = first[sub]; j < first[sub + 1u]; j++) {\n"
+         "            const f32 *q = ball[j], *m = items[a].bones + (j - first[sub]) * 12u;\n"
+         "            if (q[3] < 0.0f) continue;\n"
+         "            for (int k = 0; k < 3; k++) {\n"
+         "                const f32 p = m[k * 4] * q[0] + m[k * 4 + 1] * q[1] + m[k * 4 + 2] * q[2] + m[k * 4 + 3];\n"
+         "                const f32 r = (q[3] + OSK_SKIN_VIEW_SPARE) * 1.05f;\n"
+         "                lo[k] = fminf(lo[k], p - r), hi[k] = fmaxf(hi[k], p + r);\n"
+         "            }\n"
+         "        }\n"
+         "    }\n"
+         "    return lo[0] <= hi[0] && kes_behind_box(it->world, lo, hi, 20.0f); /* (it can have moved on since) */\n"
+         "}\n"
+         "static int kes_item_behind(const PrepCtx *c, u32 i, PrepWorldCache *wc) {\n"
+         "    const OskDrawItem *it = &c->list->items[i];\n"
+         "    const GfxMeshObj *m = s_pi[i].mesh_of;\n"
+         "    const GfxSubDraw *d = s_pi[i].sub_of;\n"
+         "    kes_behind_why = it->bones ? 8 : it->snow == OSK_DRAW_MANY ? 9 : it->particles || it->pass == OSK_PASS_SKY || fp_item(it) ? 10 : 2;\n"
+         "    if (!kes_behind_on() || kes_behind_why > 8) return 0;\n"
+         "    if (it->bones) {\n"
+         "        if (!wc->have_hid) wc->hid = (u8)kes_body_behind(c, i), wc->hid_why = (u8)kes_behind_why, wc->have_hid = 1;\n"
+         "        kes_behind_why = wc->hid_why;\n"
+         "        return wc->hid;\n"
+         "    }\n"
+         "    if (d->vb2) { /* a quarter of a cell of land */\n"
+         "        f32 ctr[3];\n"
+         "        const f32 r = osk_draw_world_sphere(it->world, d->sphere, ctr), hz = sqrtf(fmaxf(r * r - 2.0f * 1024.0f * 1024.0f, 1.0f));\n"
+         "        const f32 lo[3] = {ctr[0] - 1024.0f, ctr[1] - 1024.0f, ctr[2] - hz}, hi[3] = {ctr[0] + 1024.0f, ctr[1] + 1024.0f, ctr[2] + hz};\n"
+         "        return kes_behind_box(NULL, lo, hi, 0.0f);\n"
+         "    }\n"
+         "    if (!(m->sphere[3] > 0.0f)) return 0;\n"
+         "    if (!wc->have_hid) wc->hid = (u8)kes_behind_box(it->world, m->bmin, m->bmax, 4.0f), wc->hid_why = (u8)kes_behind_why, wc->have_hid = 1;\n"
+         "    kes_behind_why = wc->hid_why;\n"
+         "    if (wc->hid) return 1;\n"
+         "    u32 n = 0;\n"
+         "    const OskMeshRun *run = sub_runs(m, it->submesh, 0, &n);\n"
+         "    f32 lo[3], hi[3];\n"
+         "    if (run && n <= 16u) {\n"
+         "        s32 a[3] = {32767, 32767, 32767}, b[3] = {-32768, -32768, -32768};\n"
+         "        for (u32 k = 0; k < n; k++)\n"
+         "            for (int x = 0; x < 3; x++) a[x] = run[k].lo[x] < a[x] ? run[k].lo[x] : a[x], b[x] = run[k].hi[x] > b[x] ? run[k].hi[x] : b[x];\n"
+         "        for (int x = 0; x < 3; x++) {\n"
+         "            const f32 p = (f32)a[x] * m->pos_scale[x] + m->pos_bias[x], q = (f32)b[x] * m->pos_scale[x] + m->pos_bias[x];\n"
+         "            lo[x] = fminf(p, q), hi[x] = fmaxf(p, q);\n"
+         "        }\n"
+         "    } else if (d->sphere[3] > 0.0f && m->sub_count > 1u) {\n"
+         "        for (int x = 0; x < 3; x++) lo[x] = fmaxf(d->sphere[x] - d->sphere[3], m->bmin[x]), hi[x] = fminf(d->sphere[x] + d->sphere[3], m->bmax[x]);\n"
+         "    } else return 0;\n"
+         "    if (!(run && n <= 16u && m->sub_count < 2u) && kes_behind_box(it->world, lo, hi, 4.0f)) return 1;\n"
+         "    if (!run || n < 2u || n > 96u) return 0;\n"
+         "    for (u32 k = 0; k < n; k++) { /* each of its parts behind something else */\n"
+         "        for (int x = 0; x < 3; x++) {\n"
+         "            const f32 p = (f32)run[k].lo[x] * m->pos_scale[x] + m->pos_bias[x], q = (f32)run[k].hi[x] * m->pos_scale[x] + m->pos_bias[x];\n"
+         "            lo[x] = fminf(p, q), hi[x] = fmaxf(p, q);\n"
+         "        }\n"
+         "        if (!kes_behind_box(it->world, lo, hi, 4.0f)) return 0;\n"
+         "    }\n"
+         "    return 1;\n"
+         "}\n"
+         "static int item_outside(const PrepCtx *c, u32 i, PrepWorldCache *wc) {\n", 1),
+        ("    u8 two : 1; /* a body's piece", "    u8 behind : 1; /* something stands before all of it */\n    u8 two : 1; /* a body's piece", 1),
+        ("have_view, have_in, inside;\n", "have_view, have_in, inside, have_hid, hid, hid_why;\n", 1),
+        ("wc->have_view = wc->have_in = 0;\n", "wc->have_view = wc->have_in = wc->have_hid = 0;\n", 1),
+        ("    if (item_outside(c, i, wc) || (i - list->through_first",
+         "    const int kes_out = item_outside(c, i, wc);\n"
+         "    int kes_hid = !kes_out && kes_item_behind(c, i, wc);\n"
+         "    if (kes_behind_check()) s_behind_mark[i] = (u8)(kes_behind_check() == 3 ? kes_behind_why : kes_hid), kes_hid = 0;\n"
+         "    if (kes_out || kes_hid || (i - list->through_first", 1),
+        ("        prep_a_outside(c, i, pass, wc);\n", "        prep_a_outside(c, i, pass, wc);\n        if (kes_hid) s_pi[i].behind = 1;\n", 1),
+        ("        g_gfx_extra_building.run_out_draws++;\n", "        g_gfx_extra_building.run_out_draws++;\n        if (s_pi[i].behind) kes_behind_left(s_pi[i].tris);\n", 1),
+        ("    unseen_view(view);\n    gfx_dbg_remap_sync();\n",
+         "    unseen_view(view);\n"
+         "    kes_behind_view(view->view_proj, view->cam_pos, view->z_near, view->z_far, !g_gfx.in_localmap && !view->world_map && !view->local_map);\n"
+         "    gfx_dbg_remap_sync();\n", 1),
+        ("    pc.inst_max = s_inst_on && pc.blk_cache", "    pc.inst_max = s_inst_on && !kes_behind_check() && pc.blk_cache", 1),
+        ("                s_draw_spans = cut > 0 ? (u32)cut : 0u;\n", "                s_draw_spans = cut > 0 ? (u32)cut : 0u;\n                if (kes_behind_check()) kes_behind_mark(s_behind_mark[ii]);\n", 1),
+        ("                s_draw_spans = 0;\n                s_draw_fade = 255;\n", "                s_draw_spans = 0;\n                if (kes_behind_check()) kes_behind_mark(0);\n                s_draw_fade = 255;\n", 1),
+        # "identical" where there is no sun: no more, since the light from all around shows what is carved (cg2essl.py, relief). Small things only
+        ("    if (c->zero_sun && !s_pi[i].snow && (!s_pi[i].pl || s_pi[i].plv) && !d->vb2 && d->program >= 0 &&\n",
+         "    if (c->zero_sun && !s_pi[i].snow && (!s_pi[i].pl || s_pi[i].plv) && !d->vb2 && d->program >= 0 && m->sphere[3] * prep_wc_lod_k(wc, it, m, c) < kes_relief_px() &&\n", 1),
         # what a metal mirrors is a draw of its own: small ones go without where there is no time
         ("d2 * SHINE_MIN_PX * SHINE_MIN_PX) return;", "d2 * kes_shine_px() * kes_shine_px()) return;", 1),
         ("    const f32 far_k = (SHINE_FAR - (sqrtf(d2) - r)) * (1.0f / 300.0f); /* its nearest side */\n",
@@ -410,7 +644,7 @@ static int h_raycast(void *user, const f32 from[3], const f32 dir[3], f32 len, f
         ("        } else if (c->at_bands && pass == OSK_PASS_ALPHA_TEST) {\n",
          "        } else if (pass == OSK_PASS_OPAQUE && kes_bands()) {\n"
          "            const u32 grp = d->mat_slot != GFX_MAT_SLOT_NONE ? d->mat_slot : (0x100u | (it->mesh & 0xFFu));\n"
-         "            const u32 band = kes_band(c->view->z_near + (f32)(u32)(key & 0xFFFFFFu) * (1.0f / 16777215.0f) * c->z_range);\n"
+         "            const u32 band = kes_band(kes_near_side(c, i, it, c->view->z_near + (f32)(u32)(key & 0xFFFFFFu) * (1.0f / 16777215.0f) * c->z_range));\n"
          "            key = ((u64)pass << 60) | ((u64)(band & 7u) << 57) | ((u64)((u32)sort_prog & 0xFFFu) << 45) |\n"
          "                  ((u64)(d->diffuse & 0xFFFu) << 33) | ((u64)(grp & 0x1FFu) << 24) | (key & 0xFFFFFFu);\n"
          "        } else if (c->at_bands && pass == OSK_PASS_ALPHA_TEST) {\n", 1),
@@ -480,7 +714,12 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
         (END, '#include "kes_parts.inc.h"\n', 1),
         ("    if (!(l > 1.f)) return;\n    const f32 p = 0.35f", "    int kes_soft(void);\n    if (!(l > 1.f) || kes_soft()) return;\n    const f32 p = 0.35f", 1),
     ],
-    "gfx/vita/gfx_resource.c": [ # nor this: the driver is told which vertices a mesh's indices use (range_of)
+    "gfx/vita/gfx_resource.c": [
+        ("    *texture_mb = b.texture_mb + (b.terrain_mb - t_mb);\n", "    *texture_mb = b.texture_mb + (b.terrain_mb - t_mb);\n    if (kes_lean() > 1) *mesh_mb = 22, *texture_mb = 34;\n", 1),
+        ("gfx_mem_alloc(size, 128, GFX_POOL_CDRAM, &s_pend[i].mem)", "gfx_mem_alloc(size, 128, kind == PEND_TEX ? GFX_POOL_CDRAM | KES_TEX : GFX_POOL_CDRAM, &s_pend[i].mem)", 1),
+        ("gfx_mem_alloc(face * 6u, 128, GFX_POOL_CDRAM, out)", "gfx_mem_alloc(face * 6u, 128, GFX_POOL_CDRAM | KES_TEX, out)", 1),
+        ("    total_kb -= osk_gfx_spare_mb() << 10;\n", "    total_kb -= osk_gfx_spare_mb() << 10;\n    if (kes_lean() && g_gfx.pool[GFX_POOL_CDRAM].size > 80u << 20) total_kb -= (g_gfx.pool[GFX_POOL_CDRAM].size >> 10) - (80u << 10);\n", 1),
+        # nor this: the driver is told which vertices a mesh's indices use (range_of)
         ("int gfx_texture_alpha(OskGpuTexture h, u8 *a, u32 cap, u32 *w, u32 *hh) {\n",
          "int gfx_texture_alpha(OskGpuTexture h, u8 *a, u32 cap, u32 *w, u32 *hh) {\n    if (kes_is_etc2()) return 0; /* ETC2_EAC blocks, not BC3 */\n", 1),
         ("    int plant = h->submesh_count > 0;\n", "    if (!osk_synth_kind(h) && p->size > h->index_offset) kes_still(base + h->index_offset, p->size - h->index_offset);\n    int plant = h->submesh_count > 0;\n", 1),
@@ -517,8 +756,11 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          '    s->eye_height = 120.5f;      /* where the first-person clips have Camera1st, standing (mt_idle, 1hm_idle ...) */\n', 1),
         ('    s->sneak_eye_height = 80.0f; /* [ASSUMED] */\n',
          '    s->sneak_eye_height = 86.4f; /* and crouched (sneakmtidle, sneakwalk_forward ...) */\n', 1),
-("s->radius = 24.0f;           /* [ASSUMED] */", "s->radius = 22.0f;           /* the skeleton's BSBound, as everybody else */", 1)],
+("s->radius = 24.0f;           /* [ASSUMED] */", "s->radius = 22.0f;           /* the skeleton's BSBound, as everybody else */", 1),
+        # measured in the original, 20 times slower, by its own clock: he runs at full speed (350 in iron) within 5 ms of the key, and stands as soon after it
+        ("    s->ground_accel = 2200.0f;   /* [ASSUMED] */\n    s->ground_decel = 2800.0f;   /* [ASSUMED] */\n", "    s->ground_accel = s->ground_decel = 1e6f;\n", 1)],
     "game/player.c": [ # who is put somewhere stands there, and does not fall out of the loading screen
+        ("    f32 rate = p->swimming ? s->ground_accel\n", "    f32 rate = p->swimming ? 2200.0f\n", 1),
         ("void osk_player_place(", "int kes_placed; /* 1: put here (a load, a door), 2: and no ground below him; he stands until he really falls */\nvoid osk_player_place(", 1),
         ('    p->in_jump = p->falling = p->flung = 0;\n    p->last_land_vz = 0.f;\n', '    p->in_jump = p->falling = p->flung = 0;\n    kes_placed = 1;\n    p->last_land_vz = 0.f;\n', 1),
         ('    p->grounded = 1;\n    p->in_jump = p->falling = p->flung = 0;\n', '    p->grounded = 1;\n    kes_placed = 0;\n    p->in_jump = p->falling = p->flung = 0;\n', 1),
@@ -643,9 +885,41 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
     "app/mover_shadows.c": [("wd = h * 960.f / 544.f", "wd = h * kes_aspect()", 1)],
     "fx/particles.c": [(RATIO, "kes_aspect()", 3)],
     "gfx/gxmcheck/gxc_programs.c": [("#define PROGRAMS 1024u", "#define PROGRAMS 2048u", 1)], # 1.3.0 has 1041
-    "gfx/vita/gfx_program.c": [("static Registered s_reg[1024];", "static Registered s_reg[2048];", 1)],
+    "gfx/vita/gfx_program.c": [("static Registered s_reg[1024];", "static Registered s_reg[2048];", 1),
+        # where no shadow falls, and so all night, snow on small rocks was drawn by a program that has none (cg2essl.py, snowy)
+        ("""vs = "lit_snow_nosh_v"; fs = "lit_nosh_f";""", """vs = "lit_snow_nosh_v"; fs = "lit_snow_nosh_f";""", 1),
+        ("""vs = "lit_snow_nosh_v"; fs = "lit_at_nosh_f";""", """vs = "lit_snow_nosh_v"; fs = "lit_snow_at_nosh_f";""", 1)],
     "gfx/vita/gfx_weather.c": [("(f32)GFX_W / (f32)GFX_H", "kes_aspect()", 1)],
+    "env/env.c": [ # the place's glow (gxm_gles.c kes_bloom); dawn begins fSunAlphaTransTime before the climate says and dusk ends as much later, as the sun's own way
+        # has it (eval_bodies). Measured in the original (SkyrimClear, Riverwood, 60 times as fast): 5:00 to 10:00 and 16:00 to 21:00, where it was 5:30 and 20:30
+        ("static f32 ramp(f32 hour, f32 a, f32 b) { return b > a ? clamp01((hour - a) / (b - a)) : (hour >= b ? 1.0f : 0.0f); }\n",
+         "static f32 ramp(f32 hour, f32 a, f32 b) { return b > a ? clamp01((hour - a) / (b - a)) : (hour >= b ? 1.0f : 0.0f); }\n"
+         "#define SUN_ALPHA_TRANS 0.5f /* GMST fSunAlphaTransTime, hours */\n"
+         "static OskEnvClimate sun_window(const OskEnvClimate *c) { OskEnvClimate w = *c; w.sunrise_begin -= SUN_ALPHA_TRANS, w.sunset_end += SUN_ALPHA_TRANS; return w; }\n", 1),
+        ("void osk_env_tod_weights(const OskEnvClimate *c, f32 hour, f32 out[OSK_TOD_COUNT])\n{\n",
+         "void osk_env_tod_weights(const OskEnvClimate *climate, f32 hour, f32 out[OSK_TOD_COUNT])\n{\n    const OskEnvClimate window = sun_window(climate), *c = &window;\n", 1),
+        ("f32 osk_env_day_factor(const OskEnvClimate *c, f32 hour)\n{\n",
+         "f32 osk_env_day_factor(const OskEnvClimate *climate, f32 hour)\n{\n    const OskEnvClimate window = sun_window(climate), *c = &window;\n", 1),
+        ("#define SUN_ALPHA_TRANS 0.5f /* GMST fSunAlphaTransTime, hours */\nstatic void eval_bodies", "static void eval_bodies", 1),
+        # 14_CDLower (27) covers all of the sky, and the original never shows it: in SkyrimStormRain and SkyrimOvercastRain the bright dome is seen through the
+        # holes of 8 to 11, straight up and low over the ground (calculated from its own pictures: 128, 172, 220 for the darkest, the middle and the brightest;
+        # measured 137, 175, 222; with this layer behind them 118, 149, 186, and in front, as it was, 76, 99, 187). Why it is left out there is not known.
+        # And the others the other way round, 28 first: in the storm the dark ones over the horizon are behind the bright ones
+        ("    for (u32 layer = 0; layer < 32; layer++) {\n        const OskEnvCloud *a = t < 1.0f ? layer_of(env, prev, layer) : NULL;\n",
+         "    for (u32 layer = 0; layer < 32; layer++) {\n        if (layer == 27) continue;\n        const OskEnvCloud *a = t < 1.0f ? layer_of(env, prev, layer) : NULL;\n", 1),
+        ("            if (p->layer < c->layer || (p->layer == c->layer && p->incoming <= c->incoming)) break;\n",
+         "            if (p->layer > c->layer || (p->layer == c->layer && p->incoming <= c->incoming)) break;\n", 1),
+        ("void osk_env_apply_frame_view(const OskEnvState *s, OskFrameView *v)\n{\n",
+         "__attribute__((weak)) void kes_bloom_place(const float v[9]);\nvoid osk_env_apply_frame_view(const OskEnvState *s, OskFrameView *v)\n{\n"
+         "    if (kes_bloom_place) kes_bloom_place((const float[9]){s->image.bloom_threshold, s->image.bloom_scale, s->image.receive_bloom_threshold, s->image.bloom_blur_radius, s->grade_tone,\n"
+         "                                                                                 s->image.brightness, s->grade[0][3], s->grade[1][3], s->grade[2][3]});\n", 1),
+    ],
     "gfx/vita/gfx_post.c": [
+        ("    if ((cpu || gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, mem) < 0) && gfx_mem_alloc(size, 256, GFX_POOL_MAIN, mem) < 0) return 0;\n",
+         "    if ((cpu || gfx_mem_alloc(size, 256, GFX_POOL_CDRAM | KES_TEX, mem) < 0) && gfx_mem_alloc(size, 256, GFX_POOL_MAIN | KES_TEX, mem) < 0) return 0;\n", 1),
+        ("void gfx_light_note(const OskFrameView *view) { /* the first view of a frame counts */\n    if (L.frame == g_gfx.frame) return;\n",
+         "static f32 s_kes_grade[3][4];\nvoid kes_bloom_tell(void) { if (L.frame && L.frame == g_gfx.frame) kes_bloom((const f32(*)[4])s_kes_grade, g_gfx.overlay, g_gfx.fade, L.note.range); }\n"
+         "void gfx_light_note(const OskFrameView *view) { /* the first view of a frame counts */\n    if (L.frame == g_gfx.frame) return;\n    memcpy(s_kes_grade, view->grade, sizeof s_kes_grade);\n", 1),
         ("h * (f32)GFX_H / (f32)GFX_W", "h / kes_aspect()", 1),
         # save screenshots (#216): GL textures have width rw (no stride padding), and live in GL FBOs rather than CPU RAM
         ("    if (!smaller(P.rt, &P.surf, POST_W, POST_H, &t, (f32)g_gfx.rw / (f32)g_gfx.disp_stride[g_gfx.back], idx) ||\n",
@@ -677,6 +951,25 @@ static void draw_rings(const OskFrameView *view, const OskShFrame *frame_ub) {
          "if (fabsf(kx * fine - 1.f) < 0.04f && fabsf(ky * fine - 1.f) < 0.04f) kx = ky = 1.f / fine, kes_ui_snap(&px, NULL);", 1),
     ],
     "app/vita/main_vita.c": [
+        # which menus soften it: looked up in the original. The one with the four ways does, the journal and Favorites do not; a hint leaves it as it is
+        ("static int s_backdrop; /* 0 no menu", "static int s_kes_soft;\nstatic int s_backdrop; /* 0 no menu", 1),
+        ("    if (!menu) s_backdrop = 0, osk_gfx_backdrop_arm(0);\n", "    if (!menu) s_backdrop = 0, s_kes_soft = 0, osk_gfx_backdrop_arm(0);\n", 1),
+        ("    case OSK_UI_TWEEN: case OSK_UI_FAVORITES: case OSK_UI_TUTORIAL: return 0;\n    default: return 1;\n",
+         "    case OSK_UI_FAVORITES: return s_kes_soft = 0;\n    case OSK_UI_TUTORIAL: return s_kes_soft;\n    default: return s_kes_soft = 1;\n", 1),
+        ("    else if (s_backdrop == 1) s_backdrop = osk_gfx_backdrop_grab(v->z_near, v->z_far) == 0 ? 2 : -1;\n",
+         "    else if (s_backdrop == 1) {\n"
+         "        const int kes = osk_gfx_backdrop_grab(v->z_near, v->z_far);\n"
+         "        if (kes == 1) osk_gfx_backdrop_arm(1), osk_gfx_save_picture_want();\n"
+         "        else s_backdrop = kes == 0 ? 2 : -1;\n"
+         "    }\n", 1),
+        # the film before the title: the player's own file as it is (kes_film.c), which takes no memory from the renderer
+        ('"%sintro.mp4"', '"%sintro.bik"', 1),
+        ("    gc.boot_cdram_bytes = film;\n", "", 1),
+        ("osk_gfx_boot_over(osk_boot_film_free)", "osk_boot_film_free()", 2),
+        # several routes in one go (bench/): each one's pictures by its number, or the last one's are all that is left
+        ("                snprintf(shot, sizeof shot, \"ux0:data/opensk/shot_%05u.bmp\", 50000u + (unsigned)rf);\n",
+         "                static int kes_route, kes_last = -1;\n                if (rf <= kes_last) kes_route++;\n                kes_last = rf;\n"
+         "                snprintf(shot, sizeof shot, \"ux0:data/opensk/shot_%d_%05d.bmp\", kes_route + 1, rf);\n", 1),
         # tell kes_place() which HUD quad index is being drawn so every HUD group moves as a unit
         ("                for (u32 i = 0; i < gh->quad_count; i++) hud_quad(&gh->quads[i], s_hud_img, 0, 4); /* T-HUD baked art + Skyrim-font glyphs */\n",
          "                for (u32 i = 0; i < gh->quad_count; i++) kes_hud_quad((int)i), hud_quad(&gh->quads[i], s_hud_img, 0, 4); /* T-HUD baked art + Skyrim-font glyphs */\n                kes_hud_quad(-1);\n", 1),
@@ -919,6 +1212,11 @@ static void bark_done(void) {
     ],
     "actor/actor_fight.inc.h": [("a->guard_w = approach(a->guard_w, guard_up(a) ? 1.f : 0.f, dt / FT_GUARD_EASE);", "a->guard_w = approach(a->guard_w, guard_up(a) ? 1.f : 0.f, dt / (guard_up(a) ? 0.25f : FT_GUARD_EASE)); /* BlockStartBlendTransition_NPC; down: blendDefault */", 1),],
     "actor/actor.c": [
+        # who was conjured or raised: off once he is farther than fSummonedCreatureMaxFollowDist, on until within ..MinFollowDist (it was 220 for both), and at a run
+        # as whoever follows (quest_ai.c, follow_step)
+        ("            d.radius = 220.f;\n            d.speed = dd > 900.f ? 2 : dd > 450.f ? 1 : 0; /* run / jog to catch up, walk alongside */\n",
+         "            d.radius = 250.f;\n            d.speed = dd > (a->fol_owned && a->q_speed == 2 ? 320.f : 640.f) ? 2 : 0;\n"
+         "            if (a->q_dir == 1 && a->fol_owned && !a->q_still && dd <= 400.f && a->walk_w < 0.05f) continue;\n", 1),
         ('            static const f32 kRun[4] = {0.f, 0.45f, 1.f, 0.2f};\n',
          '            static const f32 kRun[4] = {0.f, 0.65f, 1.f, 0.15f}; /* fJogSpeedInterpolation.., fFastWalkInterpolation.. */\n', 1),
         ("    u8 look_sub[MAX_BONES];     /* A1+LookIK:", "    s8 kes_lk;                  /* its row of kKesLooks (kes_look.inc.h), -1 none */\n    s16 kes_lb[6];\n    u8 kes_sub[MAX_BONES];\n    u8 look_sub[MAX_BONES];     /* A1+LookIK:", 1),
@@ -1503,7 +1801,11 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ('(u8)left, gift, gifts, (u8)follows(ref), on,',
          '(u8)left, gift, gifts, (u8)(follows(ref) || (b && b->race == KES_MANNEQUIN_RACE)), on,', 1),
     ],
+    "combat/combat.c": [ # what an essential one heals faster outside of a fight is not for while he is down
+        ("    } else if (i == OSK_AV_HEALTH && (v->essential & 1u)) {\n", "    } else if (i == OSK_AV_HEALTH && (v->essential & 1u) && !v->essential_down) {\n", 1),
+    ],
     "quest/quest_ai.c": [
+        ("    if (k) *k = (u32)qs->fx_clock + 1u + OSK_Q_BLEED_SECONDS;\n", "    if (k) *k = (u32)qs->fx_clock + 1u + 5u; /* fBleedoutMin */\n", 1),
         ('#define FLEE_FAR 1500.f /* [ASSUMED] "Distance to Flee" 0: as far as that */\n',
          '#define FLEE_FAR(world) ((world) ? 5000.f : 3000.f) /* "Distance to Flee" 0: fFleeDistanceExterior, fFleeDistanceInterior */\n', 1),
         ('    if (*dist <= 0.f) *dist = FLEE_FAR;\n',
@@ -1541,6 +1843,12 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         (END, '#include "kes_rules.inc.h"\n', 1),
     ],
     "asset/resource.c": [
+        # the streak behind a flying arrow is none of one at rest (world/world.c and app/app.c leave out what is marked so; app/arrows.c knows by itself)
+        ("        o->scabbard = i < 32u && (scb >> i & 1u);\n",
+         "        o->scabbard = i < 32u && (scb >> i & 1u);\n        if (o->shader == OSK_SHADER_EFFECT && o->pass == OSK_PASS_TRANSLUCENT && kes_arrow_model(src_key(s))) o->scabbard = 1;\n", 1),
+        ("static u32 (*s_scabbards)(u64 mesh_key);\n", "static u32 (*s_scabbards)(u64 mesh_key);\nint kes_arrow_model(u64 key); /* app/app.c */\n", 1),
+        ("            s->io_runs = osk_mesh_runs_build(", "            kes_mesh_order(pl, size, s->io_levels); /* kes_order.c */\n            s->io_runs = osk_mesh_runs_build(", 1),
+        ("static void res_io_hook_mesh(", "void kes_mesh_order(void *payload, u32 size, OskMeshLevels *levels);\nstatic void res_io_hook_mesh(", 1),
         ("        if (px && mats[i].normal_key && !(", "        if (px && !(", 1), # nor have the coarsest a normal map: a plain one will do (lodsnowpx_f in cg2essl.py)
         # synthetic menu meshes (e.g. main menu smoke quads) belong in the menu pool so their textures upgrade immediately and draw_state tracks full mip
         ("    if (!ensure_budget(OSK_RES_MESH, size, &ev, priority, 0)) {\n",
@@ -1592,6 +1900,7 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
     ],
     "ui/ui_map_fog.c": [("ty = width * 9.f / 16.f / OSK_LOCAL_MAP_FOG_H;", "ty = width / kes_aspect() / OSK_LOCAL_MAP_FOG_H;", 1)],
     "gfx/vita/gfx_localmap.c": [
+        ("        if (gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0 &&", "        if (gfx_mem_alloc(size, 256, GFX_POOL_CDRAM | KES_TEX, m) < 0 &&", 1),
         ("#define LM_W 640\n#define LM_H 368\n", "#define LM_W kes_local_size(0)\n#define LM_H kes_local_size(1)\n", 1),
         ("sceGxmSetViewport(g_gfx.ctx, LM_W / 2, LM_W / 2, LM_H / 2, -LM_H / 2, 0.0f, 1.0f);",
          "sceGxmSetViewport(g_gfx.ctx, LM_W * 0.5f, LM_W * 0.5f, LM_H * 0.5f, LM_H * -0.5f, 0.0f, 1.0f);", 1),
@@ -1630,7 +1939,7 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("        options(a0);\n", "        options(a0);\n        ensure_opt(a0, \"PlayStation Buttons\", 2, OPT_KES_PAD, 0);\n        ensure_opt(a0, \"Swap A/B and X/Y\", 2, OPT_KES_SWAP, 0);\n", 1),
         # instead of the engine's three modes, two of which are places on the slider
         ('    static const char *const mode[] = {"Visuals", "Performance", "Battery"};\n    ensure_opt(list, "FPS Counter", 2, OPT_FPS, 0);\n    ensure_steps(list, "Graphics Mode", mode, OSK_ARRAY_COUNT(mode), OPT_MODE, 1);\n',
-         '    static const char *const cap[] = {"Automatic", "30 FPS", "40 FPS", "60 FPS", "Unlimited"};\n    ensure_opt(list, "Graphics Quality", 0, OPT_KES_LEVEL, (double)KES_LEVEL / KES_LEVELS);\n    ensure_steps(list, "Frame Rate Limit", cap, OSK_ARRAY_COUNT(cap), OPT_KES_CAP, 0);\n    ensure_opt(list, "FPS Counter", 2, OPT_FPS, 0);\n', 1),
+         '    static const char *const cap[] = {"Automatic", "30 FPS", "40 FPS", "Steady 60 FPS", "Unlimited"};\n    ensure_opt(list, "Graphics Quality", 0, OPT_KES_LEVEL, (double)KES_LEVEL / KES_LEVELS);\n    ensure_steps(list, "Frame Rate Limit", cap, OSK_ARRAY_COUNT(cap), OPT_KES_CAP, 0);\n    ensure_opt(list, "FPS Counter", 2, OPT_FPS, 0);\n', 1),
         ('return i == (osk_ui_settings()->swap_sticks != 0) ? "PS3_LS" : "PS3_RS"; }',
          'const int left = i == (osk_ui_settings()->swap_sticks != 0); return kes_xbox() ? (left ? "360_LS" : "360_RS") : left ? "PS3_LS" : "PS3_RS"; }', 1),
         ('osk_ui_controls_remap(J_.remap_action, pressed)',
@@ -1641,8 +1950,25 @@ static u32 actors_separate(const OskCollisionWorld *col, f32 dt) {
         ("fmaxf(y[2], y[3]) < 0 || fminf(y[0], y[1]) > 544)", "fmaxf(y[2], y[3]) < 272.f - 0.5f * kes_ui_height() || fminf(y[0], y[1]) > 272.f + 0.5f * kes_ui_height())", 1),
     ],
     "gfx/vita/gfx_text.c": [
+        ("gfx_mem_alloc(ATLAS_W * ATLAS_H * 4, 256, GFX_POOL_CDRAM, &s_atlas_mem)", "gfx_mem_alloc(ATLAS_W * ATLAS_H * 4, 256, GFX_POOL_CDRAM | KES_TEX, &s_atlas_mem)", 1),
+        ("gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_MAIN, m) < 0 &&", "gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_MAIN | KES_TEX, m) < 0 &&", 1),
+        ("gfx_mem_alloc(size, 256, GFX_POOL_MAIN, m) < 0 &&", "gfx_mem_alloc(size, 256, GFX_POOL_MAIN | KES_TEX, m) < 0 &&", 1),
         ("gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return -1;\n", "gfx_mem_alloc(stride * h * bpp, 256, GFX_POOL_CDRAM, m) < 0)\n        return kes_no_room(stride * h * bpp), -1;\n", 1),
         ("gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return -1;\n", "gfx_mem_alloc(size, 256, GFX_POOL_CDRAM, m) < 0) return kes_no_room(size), -1;\n", 1),
+        # behind the menus: the chip makes it (kes_backdrop), darker already; in the original it is there at once
+        ("    else if (soft && BD.in < 1.f) BD.in = fminf(1.f, BD.in + 0.125f);\n", "    else if (soft) BD.in = 1.f;\n", 1),
+        ("    const u32 l = 255u - (u32)(38.f * BD.in), one =", "    const u32 l = 255u, one =", 1),
+        ("    const u32 f = g_gfx.front, w = g_gfx.disp_w[f], h = g_gfx.disp_h[f], stride = g_gfx.disp_stride[f];\n    { /* depth first",
+         "    const u32 f = g_gfx.front, w = g_gfx.disp_w[f], h = g_gfx.disp_h[f], stride = g_gfx.disp_stride[f];\n"
+         "    const int kes = kes_backdrop(g_gfx.disp_mem[f].ptr, g_gfx.depth_mem.ptr, s_ui_mem[BD.img].ptr, z_near, z_far);\n"
+         "    if (kes == 2) return 1; /* one more picture */\n"
+         "    if (kes == 1) {\n"
+         "        BD.ready = 1, BD.stage = 5, BD.row = 0, BD.in = 0.f;\n"
+         "        GFX_LOGI(\"backdrop: made in %u us\", (unsigned)(gfx_time_us() - t0));\n"
+         "        return 0;\n"
+         "    }\n"
+         "    return -1; /* (the world goes on behind it) */\n"
+         "    { /* depth first", 1),
         ("#define MAX_TEXT_QUADS 3072", "#define MAX_TEXT_QUADS 4096", 1), # a letter is three with its shadow: a message over a full menu broke off
         ("    s_quad_img[s_quads] = s_cur_img;\n", "    kes_place(&v[0].x, sizeof *v, s_cur_img && s_cur_img == gfx_localmap_image());\n    s_quad_img[s_quads] = s_cur_img;\n", 1),
         ("        v[at[i]].add = add & 0xFFFFFFu;\n    }\n", "        v[at[i]].add = add & 0xFFFFFFu;\n    }\n    kes_place(&v[0].x, sizeof *v, image && image == gfx_localmap_image());\n", 1),

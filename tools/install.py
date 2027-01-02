@@ -142,6 +142,15 @@ def place_of(name):
     return None
 
 
+def film(src, data, put):
+    try:
+        os.makedirs(data, exist_ok=True)
+        if os.path.isfile(src):
+            put(src, os.path.join(data, "intro.bik"))
+    except OSError as e:
+        print("no film before the title:", e.strerror)
+
+
 def gather(port, game):
     """However the player put them there (the whole folder Skyrim, its Data, or the files alone; on a card that does not tell
     Data from data they are among the port's own): what is needed goes to PORT/game. That is a new name, nothing is copied."""
@@ -150,6 +159,8 @@ def gather(port, game):
         depth = os.path.relpath(folder, port).count(os.sep) + (folder != port)
         dirs[:] = [d for d in dirs if depth < 5 and not (depth == 0 and d in ("install", "cache", "licenses")) and not d.startswith(".")]
         for name in files:
+            if name.lower() == "bgs_logo.bik":  # the film before the title: played as it is
+                film(os.path.join(folder, name), os.path.join(port, "data"), os.replace)
             special |= bool(re.match(r"skyrim - (textures|meshes)\d\.bsa$", name.lower()))
             at = place_of(name)
             if not at:
@@ -863,6 +874,7 @@ def main(argv):
         game, data, more = os.path.abspath(argv[1]), os.path.abspath(argv[2]), argv[3:]
         os.makedirs(data, exist_ok=True)
         check(game)
+        film(os.path.join(game, "Video", "BGS_Logo.bik"), data, shutil.copyfile)
         if "--pvs" in more:
             t = BY_NAME["pvs"] = Task("pvs", 9000, 4, 500, WORLDS2, "pvs.osk", "What can be seen from where")
             TASKS.append(t)

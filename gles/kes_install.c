@@ -153,7 +153,7 @@ static void draw(u8 *px, int w, int h) {
     const int wide = w - 48;
     for (int i = 0; i < w * h * 4; i++) px[i] = (i & 3) == 3 ? 255 : 0;
     kes_words(px, w, h, 24, 0, 230, wide, S.is == WORK || S.is == SURE || S.is == STOPPING ? "Installing Skyrim" : "Skyrim");
-    if (S.is == LOOK) kes_words(px, w, h, 200, 1, 170, wide, "Looking at your Skyrim files ...");
+    if (S.is == LOOK) kes_words(px, w, h, 200, 1, 170, wide, S.note[0] ? S.note : "Looking at your Skyrim files ...");
     if (S.is == TROUBLE) {
         const int y = S.playable ? kes_words(px, w, h, 78, 1, 170, wide, S.fits ? "This version of the port has new data for the game. The old data can still be played." : k_old) + 22 : 100;
         kes_words(px, w, h, y, 1, 200, wide, S.trouble);
@@ -257,6 +257,7 @@ int kes_install(void) {
         const int moved = to != nav ? to : 0, a = !!(in.pressed & OSK_BTN_CROSS), b = !!(in.pressed & OSK_BTN_CIRCLE);
         nav = to;
         if (in.pressed || moved) asked = 0; /* somebody is there */
+        if (S.is == LOOK && S.note[0] && b) s_end = 1; /* (the test bench waits on this screen: bench/wait.py) */
         if (S.is == ASK) {
             S.wait = asked && !S.playable ? 60 - (int)((kes_time_us() - asked) / 1000000u) : 0;
             if (moved == 1 || moved == -1) S.row = (S.row + moved + S.n) % S.n;

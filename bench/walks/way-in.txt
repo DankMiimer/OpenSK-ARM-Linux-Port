@@ -1,0 +1,18 @@
+# The way in only: film, title, load, play, one menu; with what is on the screens beside it
+wait 3
+shot film
+grab film
+wait 17
+shot title
+grab title
+press a
+wait 2
+shot load
+press a
+wait 20
+shot play
+grab play
+press b
+wait 2
+shot four
+grab four

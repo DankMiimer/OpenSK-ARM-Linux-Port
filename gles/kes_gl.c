@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -138,7 +139,19 @@ static int window_egl(void) {
     return 0;
 }
 
+/* What Mesa is told goes through its own variables; it reads them when the context is made. Those the player has set stay. */
+static void mesa_told(void) {
+    const char *dir = getenv("KES_CACHE");
+    /* A program it has given away is only half of one: the chip's own code is made again each time, 6 ms for each, unless it finds that in
+     * a cache of its own. Where a system gives it no place for that (or one that is gone when it is switched off) it has one here. */
+    if (dir && *dir && kes_env("KES_MESA_CACHE", 1)) {
+        char path[512];
+        mkdir(dir, 0755), snprintf(path, sizeof path, "%s/mesa", dir), mkdir(path, 0755);
+        setenv("MESA_SHADER_CACHE_DIR", path, 0), setenv("MESA_SHADER_CACHE_MAX_SIZE", "64M", 0);
+    }
+}
 int kes_gl_open(void) {
+    mesa_told();
     s_screen = kes_env("KES_SCREEN", 0);
     const char *kind = getenv("KES_WINDOW");
     if (!kind || !*kind) kind = "sdl";

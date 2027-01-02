@@ -1,0 +1,10 @@
+# Misses of the engine's scenarios that were looked into and are no fault of the port: number, what and why. scenarios.py says them again where
+# one of these misses. A miss with another text than described here is a new one.
+6 "the wolf does not stand in the player: 20": beasts press in by some 2 units for a few frames, in the plain engine too; the limit of 20 belongs to a player 24 wide, he is 22 here, as in the original's skeleton.
+6 "the wolf hunts them no farther than its fight reaches": it ran level with the player at the edge of their view, where the original's rule moves the fight's area along.
+20 "she goes there (251 off it)": the line from the eye meets the ground some 70 units nearer than the spot the test has in mind, and she goes to where it does ("orders: ... goes for", "is there" in the log). She does what she is told.
+32 "a Firebolt: it flies 1.70 s and kills", and the next: in some throws the bandit happens to walk across just then. With the port he is at his full pace from the first step, as in the original, and by then 11 units farther aside: the bolt goes past him. "It lives: it stepped aside" (app_killmove.inc.h) is foreseen.
+34 the bear: where its height is sampled.
+36 the scene that does not get to its next step in time: how long the people in it walk about and turn first is thrown by dice. Half of the tries are through after 65 s with the port and 77 s in the plain engine, the slowest took 214 and 221 s; 3 of 288 tries missed the test's time, in both engines.
+48 "it is over his head", and all after it: whether the bucket, dropped first, comes to lie at 83 or at 94. From 94 it catches on something while the player turns round with it and slips out of his hand, as a thing does that is held too fast.
+49 "Arvel is struck down (120 blows, 25 to 2)": the test moves the player before each blow, which breaks off the finishing move that has begun. The port has such a move ready sooner, so it happens more often. Nobody is moved like that in play.

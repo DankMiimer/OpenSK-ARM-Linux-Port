@@ -52,7 +52,7 @@ add_custom_command(OUTPUT ${shaped_to} COMMAND Python3::Interpreter ${H}/screen.
 
 add_executable(opensk ${src} ${renderer} ${plain} ${gen}/kes_programs.c ${gen}/gfx/gxmcheck/gxc_programs.c
   gxm_gles.c kes_gl.c kes_kernel.c kes_hooks.c kes_input.c kes_audio.c kes_compat.c kes_screen.c kes_creator.c kes_pad.c
-  kes_vsync.c kes_smooth.c kes_quality.c kes_talk.c kes_install.c kes_wma.c)
+  kes_vsync.c kes_smooth.c kes_steady.c kes_trace.c kes_quality.c kes_talk.c kes_install.c kes_wma.c kes_prof.c kes_micro.c kes_order.c kes_behind.c kes_film.c)
 add_dependencies(opensk build_id)
 target_include_directories(opensk PRIVATE ${gen} ${E} ${OSK}/shared/include ${E}/gfx/gxmcheck ${H} ${E}/quest ${OSK}/third_party) # the changed copies first
 target_include_directories(opensk SYSTEM PRIVATE ${H}/include ${SYS}/include ${WMA_LIB} ${WMA})

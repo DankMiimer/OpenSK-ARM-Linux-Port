@@ -6,7 +6,7 @@ This is an engine without a game. It needs your own copy of The Elder Scrolls V:
 
 1. On your PC, in Steam: right-click Skyrim, Manage, Browse local files.
 2. Copy the folder "Data" from there into this folder (the one with this text file in it).
-   The whole folder Skyrim is fine as well. The folder "Video" is not needed.
+   The whole folder Skyrim is fine as well. The folder "Video" is only the film with the logo.
 3. Put the handheld on its charger and start Skyrim from its list of games.
 
 The first start makes the game's data from your files, once. That takes about 17 minutes on an

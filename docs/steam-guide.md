@@ -48,7 +48,7 @@ Open the **`Data`** folder inside `Skyrim` and make sure the `.bsa` files do **n
 - **Right version (2011 / Legendary Edition):** `Skyrim - Meshes.bsa`, `Skyrim - Textures.bsa`, `Skyrim - Voices.bsa`
 - **Wrong version (Special / Anniversary Edition):** `Skyrim - Meshes0.bsa`, `Skyrim - Textures0.bsa`...
 
-Then copy that **`Data`** folder into the `opensk/` folder on your handheld's SD card (right next to `COPY YOUR SKYRIM FILES INTO THIS FOLDER.txt`). You can skip the `Video/` subfolder to save space; DLCs (`Dawnguard`, `HearthFires`, `Dragonborn`) are automatically ignored.
+Then copy that **`Data`** folder into the `opensk/` folder on your handheld's SD card (right next to `COPY YOUR SKYRIM FILES INTO THIS FOLDER.txt`). The `Video/` subfolder holds only the logo film shown before the title; DLCs (`Dawnguard`, `HearthFires`, `Dragonborn`) are automatically ignored.
 
 ![Verify Skyrim 2011 Data folder vs Special Edition and copy to opensk](images/03-verify-and-copy-data.png)
 

@@ -45,7 +45,7 @@
 #define WAIT 4000000u
 #define WAIT_MOST 64000000u /* each time they turned out to be too much soon after, it waits twice as long */
 
-static int s_clock = -1;
+static int s_clock = -1, s_limit = -1;
 static float s_top;
 
 static void clock_open(void) {
@@ -65,16 +65,28 @@ static void clock_open(void) {
         if (f) fclose(f);
         snprintf(path, sizeof path, "/sys/class/devfreq/%s/cur_freq", e->d_name);
         if (s_top > 0.f) s_clock = open(path, O_RDONLY | O_CLOEXEC);
+        snprintf(path, sizeof path, "/sys/class/devfreq/%s/max_freq", e->d_name);
+        s_limit = open(path, O_RDONLY | O_CLOEXEC);
     }
     if (d) closedir(d);
 }
-static float clock_share(void) { /* of the highest one; 1 where nobody says */
+static float s_share = 1.f;
+float kes_clock_share(void) { return s_share; }
+static float clock_share(void) { /* of the highest one there can be now (a warm chip may not go as far); 1 where nobody says */
     char text[32];
+    static float most;
+    static u32 asked;
+    if (asked++ % 16u == 0) {
+        const ssize_t n = s_limit < 0 ? 0 : pread(s_limit, text, sizeof text - 1, 0);
+        text[n > 0 ? n : 0] = 0;
+        most = (float)atof(text);
+        if (!(most > 0.05f * s_top && most < s_top)) most = s_top;
+    }
     const ssize_t n = s_clock < 0 ? 0 : pread(s_clock, text, sizeof text - 1, 0);
     if (n <= 0) return 1.f;
     text[n] = 0;
-    const float k = (float)atof(text) / s_top;
-    return k > 0.05f && k < 1.f ? k : 1.f;
+    const float k = (float)atof(text) / most;
+    return s_share = k > 0.05f && k < 1.f ? k : 1.f;
 }
 
 static int sixty(void) { /* does the screen take 60 evenly? 60, 120 and 180 Hz do, 90 and 144 do not */
@@ -157,8 +169,8 @@ static int pace(u64 now, int gap, int spent, int full, const float work[3]) {
     return 30;
 }
 
-static u8 s_sizes[7] = {100, 80, 70, 64, 50}; /* percent of the width and the height; before them those that are larger than the engine's picture */
-static int s_sizes_n = 5, s_whole; /* s_whole: where the 100 are */
+static u8 s_sizes[8] = {100, 80, 70, 64, 57, 50}; /* percent of the width and the height; before them those that are larger than the engine's picture */
+static int s_sizes_n = 6, s_whole; /* s_whole: where the 100 are */
 #define SMALL (s_whole + 1) /* 80 %: so far before anything is left out */
 static int s_most, s_least; /* of them, at this level */
 int kes_size(u32 i) { return s_most + (int)i <= s_least ? s_sizes[s_most + (int)i] : 0; }
@@ -166,7 +178,7 @@ static int sizes_of(int level, int over) { /* 1: they are others now */
     static int of = -1, over_was = -1;
     if (of == level && over_was == over) return 0;
     of = level, over_was = over, s_most = s_least = 0;
-    static const u8 k_less[] = {100, 80, 70, 64, 50};
+    static const u8 k_less[] = {100, 80, 70, 64, 57, 50};
     s_whole = 0;
     if (over > 100) s_sizes[s_whole++] = (u8)over;
     if (over >= 150) s_sizes[s_whole++] = (u8)((over + 100) / 2);
@@ -198,6 +210,18 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes, int draw, u
     if (another) level = kes_level();
     const int top = s_most, least = s_least, first = SMALL < top ? top : SMALL < least ? SMALL : least; /* most places need it */
     if (another) at = first, on = 1, hold = 0;
+    if (kes_steady() && sizes) {
+        static u32 own[3];
+        u32 sum[3];
+        kes_picture_sums(sum);
+        const int long_ = now - last > 100000u;
+        const u32 step = (u32)(now - last), rest = idle - waited;
+        const float busy[3] = {(float)(gpu - before), (float)(sum[0] - own[0]), long_ || rest > step ? 0.f : (float)(step - rest)};
+        own[0] = sum[0], before = gpu, last = now, waited = idle;
+        if (n++ % 8u == 0) share = clock_share();
+        return kes_steady_look(busy, share, late, edges, long_, now);
+    }
+    if (!kes_steady()) kes_coarse_by(0);
     const float turn = kes_free() ? 1e6f / 44.f : 1e6f / (float)kes_fps(), took = (float)(gpu - before), px = kes_cull_px();
     const int gap = now - last > 100000u; /* a place was loaded */
     static int spent; /* the last time it was late nothing could be done about it */
@@ -227,6 +251,7 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes, int draw, u
         spent = all && (mean < turn * BUSY || (at >= most && !(edges && on)));
         if (mean < turn * BUSY) { l.less = 1; return l; }
         if (at < small) at++;
+        else if (kes_light_any()) { kes_light_room(-1); return l; } /* (not what costs least, but what is seen least) */
         else if (!all && tries < (at < last_but ? 4u : 12u) && (px < TINY || at >= last_but)) { tries++, l.less = 1; return l; }
         else if (at < most) at++;
         else if (edges && on) on = 0;
@@ -236,6 +261,7 @@ KesLook kes_smooth(u32 gpu, u64 now, int late, int edges, int sizes, int draw, u
     } else if (n >= 80u) {
         n = 0, sum = 0.f, tries = 0, spent = 0;
         l.hold = hold = mean > turn * MORE || (edges && !on);
+        if (mean < turn * 0.8f) kes_light_room(at <= s_whole);
         if (now < until) return l;
         const float grow = at > top ? (float)(s_sizes[at - 1] * s_sizes[at - 1]) / (float)(s_sizes[at] * s_sizes[at]) : 1.f; /* all of the time for pixels, at worst */
         if (edges && !on && mean < turn * ROOM) on = 1;

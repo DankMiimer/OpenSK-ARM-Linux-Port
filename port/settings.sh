@@ -15,8 +15,10 @@
 #export KES_TRILINEAR=0   # cheaper texture filter: a visible line between sharp and blurred ground walks along with you
 #export KES_LAND=1        # the ground and paving less sharp in the distance, a little faster (3, 4: slower, hardly sharper; without this line: 2)
 #export KES_ANISO=1       # the same where the graphics chip has a filter for it: 1 none, 2 to 16 (without this line: 4)
-#export KES_SHADOW=2048   # shadows twice as fine: 65 MB more memory and a little slower (512: coarser; without this line: 1024)
+#export KES_SHADOW=2048   # shadows twice as fine: 65 MB more memory and a little slower (512: coarser; without this line: 1024, 512 on handhelds with 512 MB)
 #export KES_SOFT=0        # fog and smoke end hard where they touch something, as on a Vita
+#export KES_BLOOM=0       # no glow around bright things (1: always; without this line: always but at 60, where only if there is room)
+#export KES_FILM=0        # no film with the logo before the title
 #export KES_ROOFS=1       # no rain and snow under roofs (without this line they fall through, as in the game of 2011)
 #export KES_TALK=0        # people do not talk with each other (1 to 100: how often in percent; without this line: 10, as in the game itself)
 #export KES_WINDOW=fbdev  # straight on Mali's framebuffer driver instead of a window of SDL's

@@ -2,6 +2,8 @@
 #include "kes.h"
 
 #include <fcntl.h>
+#include <link.h>
+#include <sched.h>
 #include <psp2/appmgr.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -13,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -26,6 +30,20 @@ u64 kes_time_us(void) {
 int kes_env(const char *name, int def) {
     const char *e = getenv(name);
     return e && *e ? atoi(e) : def;
+}
+
+/* What the next picture waits for goes before what can come a little later (reading, shapes to stand on, saving): to the system they are all
+ * alike, and there are more of them than processors. rank 2: the drawing, 1: a picture waits for it, -1: it can wait; of the thread that
+ * asks, and of those it makes from then on. The drawing goes before everything else there is: a quarter fewer pictures came late with it,
+ * while a nicer number alone did nothing. (It waits for the chip or the game in every picture, so the others get their turn.) Going up
+ * needs rights that not every system gives its games: then it stays as it is. KES_PRIO=0: all alike; 1: nicer numbers only. */
+void kes_thread_rank(int rank) {
+    const int how = kes_env("KES_PRIO", 2);
+    const id_t me = (id_t)syscall(SYS_gettid);
+    if (!how || !rank) return;
+    const int to = getpriority(PRIO_PROCESS, me) + (rank > 0 ? -6 : 8);
+    setpriority(PRIO_PROCESS, me, to < -19 ? -19 : to > 19 ? 19 : to);
+    if (how == 2 && rank == 2 && sched_setscheduler(0, SCHED_RR, &(struct sched_param){.sched_priority = 1})) printf("kes: no right to let the drawing go first\n");
 }
 
 SceUInt64 sceKernelGetProcessTimeWide(void) {
@@ -50,6 +68,7 @@ int sceKernelExitProcess(int res) {
     for (int i = 0; i < 60 && osk_save_io_busy(); i++) usleep(50000); /* let any in-flight save finish writing (up to 3 s) */
     usleep(100000);
     osk_platform_shutdown();
+    kes_uses_say(), kes_prof_close(), kes_trace_close();
     fflush(NULL);
     _exit(res);
 }
@@ -85,12 +104,27 @@ int sceIoGetstat(const char *path, SceIoStat *st) {
     return 0;
 }
 
+/* With very little memory the system drops pages of programs (GL's alone has 30 to 60 MB) and reads them again when they are needed, and then
+ * all that is around them as well: up to 512 KB for 4, which drops others. Once what is used is there, only what is missing is read. */
+static int text_of(struct dl_phdr_info *m, size_t size, void *sum) {
+    (void)size;
+    for (int i = 0; i < m->dlpi_phnum; i++) {
+        const ElfW(Phdr) *h = &m->dlpi_phdr[i];
+        if (h->p_type != PT_LOAD || h->p_flags & PF_W || h->p_memsz < 256u << 10) continue;
+        const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE) - 1u, from = (m->dlpi_addr + h->p_vaddr) & ~page, to = (m->dlpi_addr + h->p_vaddr + h->p_memsz + page) & ~page;
+        if (!madvise((void *)from, to - from, MADV_RANDOM)) *(size_t *)sum += to - from;
+    }
+    return 0;
+}
+void kes_text_sparing(void) {
+    size_t sum = 0;
+    dl_iterate_phdr(text_of, &sum);
+    printf("kes: %u MB of programs are read page by page from here\n", (unsigned)(sum >> 20));
+}
+
 void osk_usb_link_start(void) {} /* app/vita/usblink.c: test runs over a Vita's cable */
 void osk_file_list_begin(const char *folder) { (void)folder; } /* platform/vita/file_list_vita.c: Linux knows itself what is not there */
 void osk_file_list_end(void) {}
-unsigned osk_boot_film_start(const char *path) { (void)path; return 0; } /* app/vita/boot_film.c: with the Vita's own player */
-void osk_boot_film_wait(int now) { (void)now; }
-void osk_boot_film_free(void) {}
 int sceAppMgrGetDevInfo(const char *dev, uint64_t *size, uint64_t *left) {
     struct statvfs s;
     const char *data = getenv("KES_DATA");

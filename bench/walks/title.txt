@@ -1,0 +1,4 @@
+# The title only, without the film: is there a picture, in the game and on the screens?
+wait 14
+shot title
+grab title
